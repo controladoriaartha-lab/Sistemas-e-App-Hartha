@@ -54,5 +54,9 @@ export function intensityTone(intensity: Intensity) {
  * detalhe, relatorio) ele vira so um espaco antes do nome.
  */
 export function displayExtras(raw: string): string {
-  return raw.replace(/\[(.+?)\]/g, " $1").replace(/\s+/g, " ").trim();
+  return raw
+    .replace(/\[(.+?)\]/g, " $1")
+    .replace(/(\d+x\d+) (\d+(?:\.\d+)?)kg/gi, (_, sr: string, n: string) => `${sr} · ${n.replace(".", ",")} kg`)
+    .replace(/\s+/g, " ")
+    .trim();
 }

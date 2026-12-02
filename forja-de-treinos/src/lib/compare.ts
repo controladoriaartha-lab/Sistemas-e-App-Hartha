@@ -1,6 +1,7 @@
 import { addDays, addMonths, endOfMonth, format, getDaysInMonth, startOfMonth, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { norm, sameAthlete } from "./athlete-view";
+import { parseExtras } from "./extras";
 import { parseDate } from "./format";
 import { DEFAULT_ATHLETES, type Workout } from "./types";
 
@@ -124,6 +125,14 @@ export function workoutLoads(w: Workout): Map<string, number> {
     const owner = named ?? (w.athletes.length === 1 ? w.athletes[0].trim() : undefined);
     if (!owner) continue;
     out.set(owner, Math.max(out.get(owner) ?? 0, kg));
+  }
+  // Peso digitado em "Outros treinos": vale para o atleta da linha ou, sem atleta, para todos do treino.
+  for (const item of parseExtras(w.extras, w.athletes)) {
+    if (!item.weight || item.weight <= 0) continue;
+    const owners = item.athlete ? [item.athlete.trim()] : w.athletes.map((a) => a.trim());
+    for (const owner of owners) {
+      if (owner) out.set(owner, Math.max(out.get(owner) ?? 0, item.weight));
+    }
   }
   return out;
 }

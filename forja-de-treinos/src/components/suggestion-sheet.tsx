@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type SuggestionOption = { label: string; count?: number };
+export type SuggestionOption = { label: string; count?: number; deletable?: boolean };
 
 /**
  * Janela que sobe da base com o historico (grupos musculares, notas...) em
@@ -19,6 +19,7 @@ export function SuggestionSheet({
   onToggle,
   emptyText,
   toggle,
+  onDelete,
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +31,8 @@ export function SuggestionSheet({
   emptyText: string;
   /** Botao opcional acima da lista (ex.: "Ver todos"). */
   toggle?: { label: string; onToggle: () => void };
+  /** Mostra uma lixeira em cada item: tira o item da lista de historico (nao apaga nenhum treino). */
+  onDelete?: (label: string) => void;
 }) {
   const [query, setQuery] = useState("");
 
@@ -99,17 +102,33 @@ export function SuggestionSheet({
                 const on = isSelected(o.label);
                 return (
                   <li key={o.label} className="max-w-full">
-                    <button
-                      type="button"
-                      onClick={() => onToggle(o.label)}
+                    <span
                       data-on={on}
-                      className={cn(
-                        "pill-3d flex min-h-16 max-w-full items-center gap-2 px-6 py-1 text-left text-[32px] font-medium leading-tight",
-                      )}
+                      className="pill-3d inline-flex max-w-full items-stretch"
                     >
-                      {on && <Check className="size-6 shrink-0" strokeWidth={3} />}
-                      <span className="min-w-0 break-words">{o.label}</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggle(o.label)}
+                        className={cn(
+                          "flex min-h-16 min-w-0 items-center gap-2 py-1 pl-6 text-left text-[32px] font-medium leading-tight",
+                          onDelete && o.deletable !== false ? "pr-2" : "pr-6",
+                        )}
+                      >
+                        {on && <Check className="size-6 shrink-0" strokeWidth={3} />}
+                        <span className="min-w-0 break-words">{o.label}</span>
+                      </button>
+                      {onDelete && o.deletable !== false && (
+                        <button
+                          type="button"
+                          aria-label={`Tirar ${o.label} do histórico`}
+                          title="Tirar do histórico"
+                          onClick={() => onDelete(o.label)}
+                          className="flex w-14 shrink-0 items-center justify-center rounded-r-full text-faint opacity-90 active:text-danger"
+                        >
+                          <Trash2 className="size-6" />
+                        </button>
+                      )}
+                    </span>
                   </li>
                 );
               })}

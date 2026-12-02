@@ -21,15 +21,25 @@ import {
   FOCUS_ORDER,
   INTENSITY_LABEL,
   type Focus,
+  type FocusPart,
   type Intensity,
   type Workout,
   workoutFoci,
+  workoutFocusParts,
+  formatFocusParts,
 } from "@/lib/types";
 import { formatDuration } from "@/lib/format";
 import { formatExtras, parseExtras, type ExtraItem } from "@/lib/extras";
 import type { NovoSnapshot, NovoTimers } from "@/lib/novo-draft";
 import { SuggestionSheet } from "@/components/suggestion-sheet";
-import { readRememberedNotes, rememberNotes } from "@/lib/note-history";
+import { hideHistory, unhideHistory, useHiddenHistory } from "@/lib/history-hidden";
+import {
+  DEFAULT_CARDIO_KINDS,
+  readRememberedCardio,
+  readRememberedNotes,
+  rememberCardio,
+  rememberNotes,
+} from "@/lib/note-history";
 import { useWorkoutStore } from "@/store/workouts";
 
 const NOTE_LABEL_RE = /^aparelhos?\s*:\s*/i;
@@ -175,10 +185,12 @@ const NumberField = forwardRef<
     step?: number;
     placeholder?: string;
     className?: string;
+    /** Versao mais estreita (3 campos na mesma linha, como em "Outros treinos"). */
+    dense?: boolean;
     "aria-label"?: string;
   }
 >(function NumberField(
-  { value, onChange, min = 0, max = 999, step = 1, placeholder = "0", className, ...rest },
+  { value, onChange, min = 0, max = 999, step = 1, placeholder = "0", className, dense, ...rest },
   ref,
 ) {
   return (
@@ -191,10 +203,18 @@ const NumberField = forwardRef<
         value={value || ""}
         placeholder={placeholder}
         onChange={(e) => onChange(Number(e.target.value) || 0)}
-        className="h-16 pr-[3.75rem] [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className={cn(
+          "[-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+          dense ? "h-16 pl-2 pr-[2.25rem] text-[21px]" : "h-16 pr-[3.75rem]",
+        )}
         {...rest}
       />
-      <div className="absolute inset-y-1 right-1 flex w-[2.6rem] flex-col gap-0.5">
+      <div
+        className={cn(
+          "absolute inset-y-1 right-1 flex flex-col gap-0.5",
+          dense ? "w-[1.9rem]" : "w-[2.6rem]",
+        )}
+      >
         <button
           type="button"
           tabIndex={-1}
@@ -217,6 +237,88 @@ const NumberField = forwardRef<
     </div>
   );
 });
+
+
+/**
+ * Campo de peso em kg (aceita virgula: "12,5"). Texto livre por dentro, para dar
+ * para digitar o decimal sem o campo apagar no meio; o "kg" fica sempre ao lado e
+ * os botoes de mais e menos continuam la, como nos outros campos numericos.
+ */
+function DecimalField({
+  value,
+  onChange,
+  max = 999,
+  step = 1,
+  suffix = "kg",
+  className,
+  ...rest
+}: {
+  value: number;
+  onChange: (next: number) => void;
+  max?: number;
+  step?: number;
+  suffix?: string;
+  className?: string;
+  "aria-label"?: string;
+}) {
+  const asText = (n: number) => (n > 0 ? String(n).replace(".", ",") : "");
+  const parse = (t: string) => {
+    const n = Number(t.trim().replace(",", "."));
+    return Number.isFinite(n) && n > 0 ? Math.min(max, Math.round(n * 100) / 100) : 0;
+  };
+  const [text, setText] = useState(asText(value));
+  useEffect(() => {
+    if (parse(text) !== (value || 0)) setText(asText(value));
+    // so reage quando o valor muda de fora (botoes ou outro lugar)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
+  function bump(delta: number) {
+    const next = Math.max(0, Math.min(max, Math.round((value + delta) * 100) / 100));
+    setText(asText(next));
+    onChange(next);
+  }
+
+  return (
+    <div className={cn("relative", className)}>
+      <Input
+        inputMode="decimal"
+        value={text}
+        placeholder="0"
+        onChange={(e) => {
+          const t = e.target.value.replace(/[^0-9.,]/g, "");
+          setText(t);
+          onChange(parse(t));
+        }}
+        className="h-16 pl-3 pr-[4.2rem] text-[22px]"
+        {...rest}
+      />
+      <span className="pointer-events-none absolute inset-y-0 right-[2.4rem] flex items-center text-[17px] text-faint">
+        {suffix}
+      </span>
+      <div className="absolute inset-y-1 right-1 flex w-[1.9rem] flex-col gap-0.5">
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Aumentar peso"
+          onClick={() => bump(step)}
+          className="flex flex-1 items-center justify-center rounded bg-ok text-background active:brightness-90"
+        >
+          <ChevronUp className="size-5" strokeWidth={3} />
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Diminuir peso"
+          onClick={() => bump(-step)}
+          className="flex flex-1 items-center justify-center rounded bg-danger text-background active:brightness-90"
+        >
+          <ChevronDown className="size-5" strokeWidth={3} />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function WorkoutForm({
   initial,
@@ -257,6 +359,8 @@ export function WorkoutForm({
   // do treino atual (ex.: pernas), com "Ver todos" para o resto.
   const [remembered] = useState(readRememberedNotes);
   const focusKey = foci.join("+");
+  const hiddenNotes = useHiddenHistory("notes");
+  const hiddenCardio = useHiddenHistory("cardio");
   const noteOptions = useMemo(() => {
     const items = new Map<string, { label: string; foci: Set<Focus> }>();
     const add = (label: string, itemFoci: Focus[]) => {
@@ -273,10 +377,31 @@ export function WorkoutForm({
     const wanted = focusKey.split("+") as Focus[];
     const matching = [...items.values()].filter((i) => wanted.some((f) => i.foci.has(f)));
     const chosen = notesAll || matching.length === 0 ? [...items.values()] : matching;
-    const labels = chosen.map((i) => i.label).filter((l) => l !== "Aparelhos:");
+    // Itens que o usuario tirou do historico saem daqui, mas continuam nos treinos salvos.
+    const labels = chosen
+      .map((i) => i.label)
+      .filter((l) => l !== "Aparelhos:" && !hiddenNotes.has(l.toLowerCase()));
     labels.sort((a, b) => a.localeCompare(b, "pt-BR"));
-    return [{ label: "Aparelhos:" }, ...labels.map((label) => ({ label }))];
-  }, [allWorkouts, noteAthletes, remembered, focusKey, notesAll]);
+    return [{ label: "Aparelhos:", deletable: false }, ...labels.map((label) => ({ label }))];
+  }, [allWorkouts, noteAthletes, remembered, focusKey, notesAll, hiddenNotes]);
+
+  // Historico de cardio: os tipos de sempre + tudo o que ja foi digitado, em ordem alfabetica.
+  const [rememberedCardio] = useState(readRememberedCardio);
+  const [cardioPick, setCardioPick] = useState<number | null>(null);
+  const cardioOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    const add = (raw: string) => {
+      const label = raw.trim();
+      if (label && !seen.has(label.toLowerCase())) seen.set(label.toLowerCase(), label);
+    };
+    DEFAULT_CARDIO_KINDS.forEach(add);
+    rememberedCardio.forEach(add);
+    for (const w of allWorkouts) for (const row of w.cardio) add(row.kind);
+    return [...seen.values()]
+      .filter((l) => !hiddenCardio.has(l.toLowerCase()))
+      .sort((a, b) => a.localeCompare(b, "pt-BR"))
+      .map((label) => ({ label }));
+  }, [allWorkouts, rememberedCardio, hiddenCardio]);
 
   const athleteOptions = useMemo(
     () => Array.from(new Set([...DEFAULT_ATHLETES, ...customAthletes, ...initial.athletes])),
@@ -390,21 +515,33 @@ export function WorkoutForm({
     }
   }
 
-  function setFoci(list: Focus[]) {
-    patch({ focus: list[0], focusLabel: list.map((f) => FOCUS_LABEL[f]).join(" + ") });
+  // Cada foco pode ser de um atleta so (dois treinos diferentes no mesmo dia):
+  // "Pernas [Geovanil] + Braços [Vânia]". Sem atleta marcado vale para todos.
+  const focusParts = workoutFocusParts(draft);
+
+  function setParts(list: FocusPart[]) {
+    patch({ focus: list[0].focus, focusLabel: formatFocusParts(list) });
   }
 
   function changeFocusAt(index: number, focus: Focus) {
-    setFoci(foci.map((f, i) => (i === index ? focus : f)));
+    setParts(focusParts.map((p, i) => (i === index ? { ...p, focus } : p)));
+  }
+
+  function setFocusAthlete(index: number, athlete: string) {
+    setParts(
+      focusParts.map((p, i) => (i === index ? { ...p, athletes: athlete === "todos" ? null : [athlete] } : p)),
+    );
   }
 
   function addFocus() {
     const next = FOCUS_ORDER.find((f) => !foci.includes(f));
-    if (next) setFoci([...foci, next]);
+    if (next) setParts([...focusParts, { focus: next, athletes: null }]);
   }
 
   function removeFocusAt(index: number) {
-    setFoci(foci.filter((_, i) => i !== index));
+    const rest = focusParts.filter((_, i) => i !== index);
+    // sobrou um foco so: volta a valer para todos
+    setParts(rest.length === 1 ? [{ focus: rest[0].focus, athletes: null }] : rest);
   }
 
   // Timer do treino: aperta pra começar, aperta de novo pra terminar — o
@@ -578,7 +715,12 @@ export function WorkoutForm({
       }
     }
     setDurationError("");
-    rememberNotes(noteLines(draft.notes, noteAthletes), foci);
+    const savedNotes = noteLines(draft.notes, noteAthletes);
+    rememberNotes(savedNotes, foci);
+    void unhideHistory("notes", savedNotes);
+    const savedCardio = cardioRows.map((r) => r.kind);
+    rememberCardio(savedCardio);
+    void unhideHistory("cardio", savedCardio);
     onSubmit({
       ...draft,
       durationMin,
@@ -616,24 +758,39 @@ export function WorkoutForm({
           )}
         </div>
         {foci.map((focus, index) => (
-          <div key={index} className="flex items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <Segmented
-                value={focus}
-                onChange={(next: Focus) => changeFocusAt(index, next)}
-                isDisabled={(v) => v !== focus && foci.includes(v)}
-                options={FOCUS_ORDER.map((f) => ({ value: f, label: FOCUS_LABEL[f] }))}
-              />
+          <div key={index} className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <Segmented
+                  value={focus}
+                  onChange={(next: Focus) => changeFocusAt(index, next)}
+                  isDisabled={(v) => v !== focus && foci.includes(v)}
+                  options={FOCUS_ORDER.map((f) => ({ value: f, label: FOCUS_LABEL[f] }))}
+                />
+              </div>
+              {index > 0 && (
+                <button
+                  type="button"
+                  onClick={() => removeFocusAt(index)}
+                  aria-label="Remover foco"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+                >
+                  <X className="size-5" />
+                </button>
+              )}
             </div>
-            {index > 0 && (
-              <button
-                type="button"
-                onClick={() => removeFocusAt(index)}
-                aria-label="Remover foco"
-                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
-              >
-                <X className="size-5" />
-              </button>
+            {foci.length > 1 && draft.athletes.length > 1 && (
+              <div className="pl-1">
+                <p className="mb-1 text-[19px] text-faint">Atleta deste foco</p>
+                <Segmented
+                  value={focusParts[index]?.athletes?.[0] ?? "todos"}
+                  onChange={(athlete: string) => setFocusAthlete(index, athlete)}
+                  options={[
+                    { value: "todos", label: "Todos" },
+                    ...draft.athletes.map((a) => ({ value: a, label: a })),
+                  ]}
+                />
+              </div>
             )}
           </div>
         ))}
@@ -872,6 +1029,15 @@ export function WorkoutForm({
           onToggle: () => setNotesAll((v) => !v),
         }}
         options={noteOptions}
+        onDelete={(label) => {
+          if (
+            !window.confirm(
+              `Tirar "${label}" do histórico? Os treinos já salvos continuam com ele e ele segue valendo nos gráficos.`,
+            )
+          )
+            return;
+          void hideHistory("notes", label);
+        }}
         isSelected={(n) => noteLines(draft.notes, noteAthletes).some((l) => l.toLowerCase() === n.toLowerCase())}
         onToggle={toggleNote}
         emptyText="Nada guardado ainda. O que você escrever e salvar aparece aqui da próxima vez."
@@ -913,12 +1079,18 @@ export function WorkoutForm({
               return (
                 <div key={name}>
                   <p className="text-[24px] text-faint">{name}</p>
+                  <div className="mt-1 grid grid-cols-[1fr_1fr_1.75fr] gap-1.5 pr-[3.25rem] text-[17px] text-faint">
+                    <span className="pl-1">Séries</span>
+                    <span className="pl-1">Repet.</span>
+                    <span className="pl-1">Peso</span>
+                  </div>
                   <div className="mt-1 space-y-3">
                     {rows.map(({ item, index }, i) => (
                       <div key={index}>
                         <div className="flex items-start gap-2">
-                          <div className="grid flex-1 grid-cols-2 gap-2">
+                          <div className="grid flex-1 grid-cols-[1fr_1fr_1.75fr] gap-1.5">
                             <NumberField
+                              dense
                               min={0}
                               max={10}
                               value={item.sets}
@@ -926,11 +1098,18 @@ export function WorkoutForm({
                               onChange={(v) => updateExtraAt(index, { sets: v })}
                             />
                             <NumberField
+                              dense
                               min={0}
                               max={50}
                               value={item.reps}
                               aria-label={`Repetições de ${name}${split ? ` ${i + 1}` : ""}`}
                               onChange={(v) => updateExtraAt(index, { reps: v })}
+                            />
+                            <DecimalField
+                              value={item.weight ?? 0}
+                              max={500}
+                              aria-label={`Peso em kg de ${name}${split ? ` ${i + 1}` : ""}`}
+                              onChange={(v) => updateExtraAt(index, { weight: v > 0 ? v : undefined })}
                             />
                           </div>
                           <Button
@@ -1085,15 +1264,27 @@ export function WorkoutForm({
           <div className="space-y-2">
             {draft.cardio.map((row, index) => (
               <div key={index} className="grid grid-cols-12 gap-2">
-                <Input
-                  className="col-span-5"
-                  value={row.kind}
-                  onChange={(e) => {
-                    const next = [...draft.cardio];
-                    next[index] = { ...row, kind: e.target.value };
-                    patch({ cardio: next });
-                  }}
-                />
+                <div className="relative col-span-5">
+                  <Input
+                    className="pr-12"
+                    value={row.kind}
+                    placeholder="Ex.: Bike"
+                    onChange={(e) => {
+                      const next = [...draft.cardio];
+                      next[index] = { ...row, kind: e.target.value };
+                      patch({ cardio: next });
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCardioPick(index)}
+                    aria-label="Histórico de cardio"
+                    title="Histórico de cardio"
+                    className="absolute inset-y-1.5 right-1.5 flex w-9 items-center justify-center rounded-lg bg-surface text-accent active:brightness-90"
+                  >
+                    <History className="size-5" />
+                  </button>
+                </div>
                 <NumberField
                   className="col-span-5"
                   min={0}
@@ -1130,6 +1321,33 @@ export function WorkoutForm({
             ))}
           </div>
         )}
+        <SuggestionSheet
+          open={cardioPick !== null}
+          onClose={() => setCardioPick(null)}
+          title="Histórico de cardio"
+          hint="Toque para escolher o tipo desta linha"
+          options={cardioOptions}
+          onDelete={(label) => {
+            if (
+              !window.confirm(
+                `Tirar "${label}" do histórico? Os treinos já salvos continuam com ele e ele segue valendo nos gráficos.`,
+              )
+            )
+              return;
+            void hideHistory("cardio", label);
+          }}
+          isSelected={(k) =>
+            cardioPick !== null && (draft.cardio[cardioPick]?.kind ?? "").trim().toLowerCase() === k.toLowerCase()
+          }
+          onToggle={(label) => {
+            if (cardioPick === null) return;
+            const next = [...draft.cardio];
+            if (next[cardioPick]) next[cardioPick] = { ...next[cardioPick], kind: label };
+            patch({ cardio: next });
+            setCardioPick(null);
+          }}
+          emptyText="Nenhum tipo de cardio ainda. O que você digitar e salvar aparece aqui."
+        />
       </section>
 
       <div className="sticky bottom-0 -mx-5 mt-2 flex gap-2 border-t border-border bg-background/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md">

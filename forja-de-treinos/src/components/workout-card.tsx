@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { IntensityBadge } from "@/components/intensity-badge";
 import { displayExtras, formatDayMonth, formatDuration, formatWeekday } from "@/lib/format";
-import type { Workout } from "@/lib/types";
+import { displayFocusLabel, type Workout } from "@/lib/types";
 import { useWorkoutStore } from "@/store/workouts";
 
 export function WorkoutCard({ workout }: { workout: Workout }) {
@@ -49,7 +49,7 @@ export function WorkoutCard({ workout }: { workout: Workout }) {
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
               <h2 className="min-w-0 font-display text-2xl font-medium leading-tight tracking-tight text-foreground">
-                {workout.focusLabel}
+                {displayFocusLabel(workout.focusLabel)}
               </h2>
               <IntensityBadge intensity={workout.intensity} />
             </div>

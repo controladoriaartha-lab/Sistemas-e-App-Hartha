@@ -56,7 +56,7 @@ import {
   type Period,
 } from "@/lib/period";
 import { computeStats, deltaPct } from "@/lib/stats";
-import { INTENSITY_LABEL } from "@/lib/types";
+import { displayFocusLabel, INTENSITY_LABEL } from "@/lib/types";
 import { sortedWorkouts, useWorkoutStore } from "@/store/workouts";
 
 export const Route = createFileRoute("/relatorio")({
@@ -914,7 +914,7 @@ function Sheet({
           </Card>
         )}
 
-        <Card title="Evolução de carga" subtitle="Quilos anotados nas notas, por atleta">
+        <Card title="Evolução de carga" subtitle="Quilos das notas e de Outros treinos, por atleta">
           {loadData.rows.length < 2 ? (
             <p className="text-[11px] leading-snug text-[color:var(--rp-muted)]">
               Sem cargas anotadas o bastante. Escreva nas notas do treino, por exemplo “Pesos: Vânia 5kg,
@@ -1306,7 +1306,7 @@ function Sheet({
                   <br />
                   <span className="text-[color:var(--rp-muted)]">{formatWeekday(w.date)}</span>
                 </td>
-                <td className="py-1.5 pr-2 font-medium">{w.focusLabel}</td>
+                <td className="py-1.5 pr-2 font-medium">{displayFocusLabel(w.focusLabel)}</td>
                 <td className="py-1.5 pr-2 tabular-nums">{formatDuration(w.durationMin)}</td>
                 <td className="py-1.5 pr-2">{INTENSITY_LABEL[w.intensity]}</td>
                 <td className="py-1.5 text-[color:var(--rp-ink)]">

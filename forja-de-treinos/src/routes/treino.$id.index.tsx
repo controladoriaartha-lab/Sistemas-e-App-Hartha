@@ -5,7 +5,7 @@ import { IntensityBadge } from "@/components/intensity-badge";
 import { Button } from "@/components/ui/button";
 import { displayExtras, formatDuration, formatFullDate, formatWeekday } from "@/lib/format";
 import { useWorkoutStore } from "@/store/workouts";
-import type { Workout } from "@/lib/types";
+import { displayFocusLabel, type Workout } from "@/lib/types";
 
 export const Route = createFileRoute("/treino/$id/")({ component: WorkoutDetailPage });
 
@@ -62,7 +62,7 @@ function WorkoutDetail({
           <p className="truncate text-2xl font-medium uppercase tracking-widest text-muted-foreground">
             {formatWeekday(workout.date)}
           </p>
-          <h1 className="font-display text-2xl font-medium tracking-tight">{workout.focusLabel}</h1>
+          <h1 className="font-display text-2xl font-medium tracking-tight">{displayFocusLabel(workout.focusLabel)}</h1>
         </div>
         <IntensityBadge intensity={workout.intensity} />
       </header>

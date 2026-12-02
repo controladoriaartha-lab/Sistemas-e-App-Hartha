@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { WorkoutForm } from "@/components/workout-form";
 import { Button } from "@/components/ui/button";
+import { displayFocusLabel } from "@/lib/types";
 import { useWorkoutStore } from "@/store/workouts";
 
 export const Route = createFileRoute("/treino/$id/editar")({ component: EditWorkoutPage });
@@ -37,7 +38,7 @@ function EditWorkoutPage() {
         </Button>
         <div>
           <p className="text-2xs font-medium uppercase tracking-widest text-accent">Editar</p>
-          <h1 className="font-display text-2xl font-medium tracking-tight">{workout.focusLabel}</h1>
+          <h1 className="font-display text-2xl font-medium tracking-tight">{displayFocusLabel(workout.focusLabel)}</h1>
         </div>
       </header>
       <WorkoutForm

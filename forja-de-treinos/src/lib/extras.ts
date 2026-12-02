@@ -10,7 +10,14 @@
  * (athlete-view.ts), para os dois lerem/escreverem exatamente o mesmo
  * formato.
  */
-export type ExtraItem = { name: string; sets: number; reps: number; athlete?: string };
+export type ExtraItem = {
+  name: string;
+  sets: number;
+  reps: number;
+  /** Peso usado, em kg (opcional). Guardado como "(3x10 12kg)" — com ponto, nunca virgula. */
+  weight?: number;
+  athlete?: string;
+};
 
 function normLoose(s: string): string {
   return s
@@ -59,12 +66,20 @@ export function parseExtras(raw: string, knownAthletes: string[] = []): ExtraIte
     .filter(Boolean)
     .map((part) => {
       // "Nome (SxR)" com ou sem "[Atleta]" ou um nome solto logo depois.
-      const withParens = part.match(/^(.*?)\s*\((\d+)\s*[x×]\s*(\d+)\)\s*(.*)$/);
+      const withParens = part.match(
+        /^(.*?)\s*\((\d+)\s*[x×]\s*(\d+)(?:\s+(\d+(?:\.\d+)?)\s*kg)?\)\s*(.*)$/i,
+      );
       if (withParens) {
-        const [, name, sets, reps, tail] = withParens;
+        const [, name, sets, reps, kg, tail] = withParens;
         const bracket = tail.match(/^\[(.+?)\]$/);
         const athlete = bracket ? bracket[1] : extractKnownAthlete(tail, knownAthletes).athlete;
-        return { name: name.trim(), sets: Number(sets), reps: Number(reps), athlete };
+        return {
+          name: name.trim(),
+          sets: Number(sets),
+          reps: Number(reps),
+          weight: kg ? Number(kg) : undefined,
+          athlete,
+        };
       }
       // "Nome[Atleta]" sem numeros.
       const bracketOnly = part.match(/^(.*?)\s*\[(.+?)\]$/);
@@ -88,7 +103,8 @@ export function formatExtras(items: ExtraItem[]): string {
   return items
     .map((item) => {
       let s = item.name;
-      if (item.sets > 0 || item.reps > 0) s += ` (${item.sets}x${item.reps})`;
+      const kg = item.weight && item.weight > 0 ? ` ${Number(item.weight.toFixed(2))}kg` : "";
+      if (item.sets > 0 || item.reps > 0 || kg) s += ` (${item.sets}x${item.reps}${kg})`;
       if (item.athlete) s += `[${item.athlete}]`;
       return s;
     })

@@ -717,7 +717,7 @@ export function DashboardPanel({
         </ChartBlock>
       )}
 
-      <ChartBlock title="Evolução de carga" subtitle="kg anotados nas notas, por atleta">
+      <ChartBlock title="Evolução de carga" subtitle="kg das notas e de Outros treinos, por atleta">
         {loadData.rows.length < 2 ? (
           <p className="py-4 text-[21px] leading-snug text-muted-foreground">
             Anote a carga nas notas do treino, por exemplo{" "}

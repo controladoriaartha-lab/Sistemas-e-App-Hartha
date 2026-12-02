@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { friendlyPasskeyError, hasBiometricUnlock } from "@/lib/biometric";
 import { SUPABASE_KEY, SUPABASE_URL, supabase, useAuth } from "@/lib/cloud";
 import { loadBodyEntries } from "@/lib/body";
+import { loadHiddenHistory } from "@/lib/history-hidden";
 import { loadCustomExercises } from "@/lib/custom-exercises";
 import { requestSync, useSyncStatus } from "@/lib/sync";
 import { cn } from "@/lib/utils";
@@ -328,6 +329,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       requestSync(0);
       void loadCustomExercises();
       void loadBodyEntries();
+      void loadHiddenHistory();
     }
   }, [userId]);
 

@@ -36,9 +36,10 @@ function Home() {
 
   const visible = useMemo(() => {
     let list = sortedWorkouts(workouts);
+    // Primeiro o atleta (o foco dele no dia), depois o foco.
+    if (athlete !== "todos") list = forAthlete(list, athlete);
     if (focus !== "todos")
       list = list.filter((w) => workoutFoci(w).includes(focus));
-    if (athlete !== "todos") list = forAthlete(list, athlete);
     list = filterByPeriod(list, period, 0, dayIso);
     return list;
   }, [workouts, focus, athlete, period, dayIso]);

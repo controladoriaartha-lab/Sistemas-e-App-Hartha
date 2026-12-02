@@ -1,5 +1,5 @@
 import { formatExtras, parseExtras } from "./extras";
-import type { Workout } from "./types";
+import { fociForAthlete, formatFocusParts, type Workout } from "./types";
 
 export function norm(name: string) {
   return name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -25,8 +25,13 @@ export function sameAthlete(a: string | undefined, b: string): boolean {
 export function forAthlete(list: Workout[], athlete: string): Workout[] {
   return list
     .filter((w) => w.athletes.some((a) => sameAthlete(a, athlete)))
-    .map((w) => ({
+    .map((w) => {
+      // Treino com focos por atleta ("Pernas [Geovanil] + Braços [Vânia]"): so os dele.
+      const mine = fociForAthlete(w, athlete);
+      return {
       ...w,
+      focus: mine[0].focus,
+      focusLabel: formatFocusParts(mine.map((p) => ({ focus: p.focus, athletes: null }))),
       athletes: [athlete],
       core: w.core.filter((r) => !r.athlete || sameAthlete(r.athlete, athlete)),
       cardio: w.cardio.filter((r) => !r.athlete || sameAthlete(r.athlete, athlete)),
@@ -35,5 +40,6 @@ export function forAthlete(list: Workout[], athlete: string): Workout[] {
           (item) => !item.athlete || sameAthlete(item.athlete, athlete),
         ),
       ),
-    }));
+      };
+    });
 }

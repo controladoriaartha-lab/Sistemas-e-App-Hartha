@@ -1,6 +1,7 @@
 import { formatDuration, formatWeekday } from "./format";
 import {
   DEFAULT_ATHLETES,
+  displayFocusLabel,
   FOCUS_LABEL,
   type CardioSet,
   type CoreSet,
@@ -34,7 +35,7 @@ export function workoutsToMarkdown(workouts: Workout[]): string {
 
   const blocks = ordered.map((w) => {
     const lines: string[] = [];
-    lines.push(`[[${w.date}]] — ${formatWeekday(w.date)} | ${w.focusLabel}`);
+    lines.push(`[[${w.date}]] — ${formatWeekday(w.date)} | ${displayFocusLabel(w.focusLabel)}`);
     lines.push("");
     lines.push(`Atletas: ${w.athletes.map((a) => `[[${a}]]`).join(", ")}`);
     lines.push("");

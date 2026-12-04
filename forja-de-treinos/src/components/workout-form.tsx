@@ -251,6 +251,7 @@ function DecimalField({
   max = 999,
   step = 1,
   suffix = "kg",
+  compact,
   className,
   ...rest
 }: {
@@ -259,6 +260,8 @@ function DecimalField({
   max?: number;
   step?: number;
   suffix?: string;
+  /** Linha mais baixa (peso por aparelho). */
+  compact?: boolean;
   className?: string;
   "aria-label"?: string;
 }) {
@@ -291,7 +294,7 @@ function DecimalField({
           setText(t);
           onChange(parse(t));
         }}
-        className="h-16 pl-3 pr-[4.2rem] text-[22px]"
+        className={cn("pl-3 pr-[4.2rem]", compact ? "h-12 text-[20px]" : "h-16 text-[22px]")}
         {...rest}
       />
       <span className="pointer-events-none absolute inset-y-0 right-[2.4rem] flex items-center text-[17px] text-faint">
@@ -349,6 +352,14 @@ export function WorkoutForm({
   const allWorkouts = useWorkoutStore((s) => s.workouts);
   const [notesAll, setNotesAll] = useState(false);
   const [notesFocused, setNotesFocused] = useState(false);
+  // Campo de uma linha fina que cresce so se o texto passar para a linha de baixo.
+  const notesRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = notesRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(56, el.scrollHeight)}px`;
+  }, [draft.notes]);
   const [notesSheet, setNotesSheet] = useState(false);
 
   const noteAthletes = useMemo(
@@ -1040,58 +1051,70 @@ export function WorkoutForm({
           </button>
         </div>
         <Textarea
-          rows={3}
-          placeholder="Aparelhos, cargas, como foi o treino…"
+          ref={notesRef}
+          rows={1}
+          className="h-14 min-h-14 resize-none overflow-hidden py-3.5"
+          placeholder="Aparelho, nota ou descrição…"
           value={draft.notes}
           onChange={(e) => patch({ notes: e.target.value })}
           onFocus={() => setNotesFocused(true)}
           onBlur={() => setNotesFocused(false)}
         />
         {committedMachines.length > 0 && (
-          <div className="space-y-3 pt-1">
-            <p className="text-[19px] text-faint">Peso usado em cada aparelho nesta sessão</p>
-            {committedMachines.map((name) => (
-              <div key={name} className="stat-tile space-y-3 p-3.5">
-                <p className="break-words font-display text-[26px] leading-tight text-foreground">{name}</p>
-                <div className={cn("grid gap-2", draft.athletes.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
-                  {(draft.athletes.length > 0 ? draft.athletes : ["Atleta"]).map((athlete) => (
-                    <div key={athlete}>
-                      {draft.athletes.length > 1 && (
-                        <p className="mb-1 pl-1 text-[17px] text-faint">{athlete}</p>
-                      )}
-                      <DecimalField
-                        value={getLoad(draft.machineLoads, name, athlete)}
-                        max={500}
-                        step={2.5}
-                        aria-label={`Peso de ${athlete} em ${name}`}
-                        onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
-                      />
+          <div className="space-y-2.5 pt-1">
+            {committedMachines.map((name) => {
+              const names = draft.athletes.length > 0 ? draft.athletes : ["Atleta"];
+              return (
+                <div key={name} className="stat-tile space-y-2 p-3">
+                  <p className="break-words font-display text-[26px] leading-tight text-foreground">{name}</p>
+                  <div className="flex items-end gap-2.5">
+                    <div className={cn("grid min-w-0 flex-1 gap-2", names.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+                      {names.map((athlete) => (
+                        <div key={athlete} className="min-w-0">
+                          {draft.athletes.length > 0 && (
+                            <p className="mb-0.5 truncate pl-1 font-display text-[24px] leading-tight text-foreground">
+                              {athlete}
+                            </p>
+                          )}
+                          <DecimalField
+                            compact
+                            value={getLoad(draft.machineLoads, name, athlete)}
+                            max={500}
+                            step={2.5}
+                            aria-label={`Peso de ${athlete} em ${name}`}
+                            onChange={(kg) =>
+                              patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })
+                            }
+                          />
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                    {/* lapis e lixeira: mesma coluna e mesmo tamanho dos botoes verde e vermelho */}
+                    <div className="flex h-12 w-[1.9rem] shrink-0 flex-col gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => editMachine(name)}
+                        aria-label={`Editar ${name}`}
+                        title="Editar"
+                        className="btn-3d flex flex-1 items-center justify-center !rounded"
+                      >
+                        <Pencil className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        data-danger="true"
+                        onClick={() => removeMachine(name)}
+                        aria-label={`Excluir ${name}`}
+                        title="Excluir"
+                        className="btn-3d flex flex-1 items-center justify-center !rounded"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => editMachine(name)}
-                    aria-label={`Editar ${name}`}
-                    className="btn-3d flex h-10 items-center gap-1.5 px-4 text-[18px] font-medium"
-                  >
-                    <Pencil className="size-4" />
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    data-danger="true"
-                    onClick={() => removeMachine(name)}
-                    aria-label={`Excluir ${name}`}
-                    className="btn-3d flex h-10 items-center gap-1.5 px-4 text-[18px] font-medium"
-                  >
-                    <Trash2 className="size-4" />
-                    Excluir
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -42,6 +42,9 @@ import {
   COMPARE_METRICS,
   coreByExercise,
   coreWeekly,
+  machineSeries,
+  machinesWithLoads,
+  restStats,
   loadProgress,
   monthVsPrevious,
   referenceDate,
@@ -73,6 +76,7 @@ export function DashboardPanel({
   const [muscleView, setMuscleView] = useState<"periodo" | "semana" | "ultimo">("periodo");
   const [compareMetric, setCompareMetric] = useState<CompareMetric>("sessoes");
   const [openRank, setOpenRank] = useState<string | null>(null);
+  const [pickedMachine, setPickedMachine] = useState<string | null>(null);
   const accent = useAccent();
   const c = { ...CHART_COLORS[theme], accent: theme === "dark" ? accent.dark : accent.light };
   // `contentStyle` alone does not color the label / item text (Recharts sets
@@ -141,6 +145,8 @@ export function DashboardPanel({
   const loadTip = useStickyTooltip();
   const monthCompareTip = useStickyTooltip();
   const coreWeekTip = useStickyTooltip();
+  const machineTip = useStickyTooltip();
+  const restTip = useStickyTooltip();
 
   // Comparacoes de evolucao (mesma regra do PDF).
   const refDate = referenceDate(workouts);
@@ -149,6 +155,13 @@ export function DashboardPanel({
   const monthCompare = monthVsPrevious(workouts, refDate);
   const weeklyHeat = regionWeekly(workouts, refDate);
   const coreWeek = coreWeekly(workouts);
+  const machineList = machinesWithLoads(workouts);
+  const activeMachine =
+    machineList.find((m) => m.name.toLowerCase() === (pickedMachine ?? "").toLowerCase())?.name ??
+    machineList[0]?.name ??
+    "";
+  const machineData = activeMachine ? machineSeries(workouts, activeMachine, 6) : null;
+  const rest = restStats(workouts);
   const coreEx = coreByExercise(workouts);
   const lineColors = ATHLETE_LINE[theme];
   const metricUnit = COMPARE_METRICS.find((m) => m.value === compareMetric)?.unit ?? "";
@@ -841,6 +854,183 @@ export function DashboardPanel({
             />
           </LineChart>
         </ResponsiveContainer>
+      </ChartBlock>
+
+      <ChartBlock title="Carga por aparelho" subtitle="kg usados em cada sessão, por atleta">
+        {machineList.length === 0 || !machineData ? (
+          <p className="py-4 text-[21px] leading-snug text-muted-foreground">
+            Ao salvar um treino com o peso de cada aparelho (nos cartões de “Aparelhos e notas”), a
+            evolução da carga de cada um aparece aqui.
+          </p>
+        ) : (
+          <>
+            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {machineList.slice(0, 12).map((m) => (
+                <button
+                  key={m.name}
+                  type="button"
+                  onClick={() => setPickedMachine(m.name)}
+                  data-on={m.name === activeMachine}
+                  className="pill-3d min-h-11 shrink-0 px-4 text-[21px] font-medium"
+                >
+                  {m.name}
+                </button>
+              ))}
+            </div>
+            <div className="mb-2 mt-1 flex flex-wrap gap-x-5 gap-y-1">
+              {machineData.latest.map((l, i) => (
+                <span key={l.athlete} className="flex items-center gap-2 text-[21px]">
+                  <span
+                    className="size-3 rounded-full"
+                    style={{ background: lineColors[i % lineColors.length] }}
+                  />
+                  {l.athlete}
+                  <span className="tabular-nums text-foreground">{String(l.kg).replace(".", ",")} kg</span>
+                  {l.delta !== null && l.delta !== 0 && (
+                    <span className="tabular-nums text-muted-foreground">
+                      {l.delta > 0 ? "▲" : "▼"} {String(Math.abs(l.delta)).replace(".", ",")}
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+            <ResponsiveContainer width="100%" height={230}>
+              <BarChart
+                data={machineData.rows}
+                barGap={3}
+                margin={{ top: 22, right: 6, left: 0, bottom: 0 }}
+                onClick={(state) => {
+                  if (state?.activePayload) {
+                    machineTip.show({
+                      label: state.activeLabel,
+                      payload: state.activePayload,
+                      coordinate: state.activeCoordinate,
+                    });
+                  }
+                }}
+              >
+                <CartesianGrid vertical={false} stroke={c.grid} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fill: c.muted, fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fill: c.muted, fontSize: 10 }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={36}
+                  allowDecimals={false}
+                />
+                <Tooltip
+                  {...tooltipProps}
+                  active={machineTip.sticky ? true : false}
+                  payload={machineTip.sticky ? (machineTip.sticky.payload as never) : undefined}
+                  label={machineTip.sticky ? machineTip.sticky.label : undefined}
+                  coordinate={machineTip.sticky ? machineTip.sticky.coordinate : undefined}
+                  formatter={(value) => [`${String(Number(value)).replace(".", ",")} kg`, ""]}
+                />
+                {machineData.athletes.map((name, i) => (
+                  <Bar
+                    key={name}
+                    dataKey={name}
+                    fill={lineColors[i % lineColors.length]}
+                    shape={<Bar3D tone={ATHLETE_TONES[i % ATHLETE_TONES.length]} />}
+                  >
+                    <LabelList
+                      dataKey={name}
+                      position="top"
+                      fontSize={12}
+                      fill={c.tooltipItem}
+                      formatter={(v: number) => (v ? String(v).replace(".", ",") : "")}
+                    />
+                  </Bar>
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </>
+        )}
+      </ChartBlock>
+
+      <ChartBlock title="Treino × descanso" subtitle="tempo ativo e de descanso, do timer">
+        {!rest ? (
+          <p className="py-4 text-[21px] leading-snug text-muted-foreground">
+            Use o timer ao treinar (toque para alternar entre treino e descanso) e, ao salvar, o
+            tempo de cada um aparece aqui.
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-2.5">
+              {[
+                { value: formatDuration(rest.activeMin), label: "tempo ativo" },
+                { value: formatDuration(rest.restMin), label: "de descanso" },
+                { value: `${rest.restPct}%`, label: "é descanso" },
+              ].map((tile) => (
+                <div key={tile.label} className="stat-tile px-1 py-3 text-center">
+                  <p className="halo-text font-display text-[20px] leading-none tabular-nums text-foreground">
+                    {tile.value}
+                  </p>
+                  <p className="mt-1.5 text-[17px] leading-tight text-faint">{tile.label}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mb-2 mt-3 text-[20px] text-muted-foreground">
+              Descanso médio por sessão:{" "}
+              <span className="tabular-nums text-foreground">{formatDuration(rest.avgRestMin)}</span>{" "}
+              · {rest.sessions} {rest.sessions === 1 ? "sessão" : "sessões"} com timer
+            </p>
+            <div className="mb-2 flex gap-x-5 text-[20px]">
+              <span className="flex items-center gap-2">
+                <span className="size-3 rounded-full" style={{ background: lineColors[0] }} />
+                Ativo
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="size-3 rounded-full" style={{ background: lineColors[2] }} />
+                Descanso
+              </span>
+            </div>
+            <ResponsiveContainer width="100%" height={190}>
+              <BarChart
+                data={rest.series}
+                onClick={(state) => {
+                  if (state?.activePayload) {
+                    restTip.show({
+                      label: state.activeLabel,
+                      payload: state.activePayload,
+                      coordinate: state.activeCoordinate,
+                    });
+                  }
+                }}
+              >
+                <CartesianGrid vertical={false} stroke={c.grid} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fill: c.muted, fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fill: c.muted, fontSize: 10 }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={34}
+                  allowDecimals={false}
+                />
+                <Tooltip
+                  {...tooltipProps}
+                  active={restTip.sticky ? true : false}
+                  payload={restTip.sticky ? (restTip.sticky.payload as never) : undefined}
+                  label={restTip.sticky ? restTip.sticky.label : undefined}
+                  coordinate={restTip.sticky ? restTip.sticky.coordinate : undefined}
+                  formatter={(value, name) => [`${Number(value)} min`, name === "ativo" ? "Ativo" : "Descanso"]}
+                />
+                <Bar dataKey="ativo" stackId="t" fill={lineColors[0]} barSize={22} />
+                <Bar dataKey="descanso" stackId="t" fill={lineColors[2]} radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </>
+        )}
       </ChartBlock>
 
       <ChartBlock title="Core — evolução" subtitle="repetições por semana, últimas 8 semanas">

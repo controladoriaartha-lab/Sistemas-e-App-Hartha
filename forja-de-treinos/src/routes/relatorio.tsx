@@ -35,6 +35,9 @@ import {
   COMPARE_METRICS,
   coreByExercise,
   coreWeekly,
+  machineSeries,
+  machinesWithLoads,
+  restStats,
   loadProgress,
   monthVsPrevious,
   referenceDate,
@@ -438,6 +441,11 @@ function Sheet({
   const weeklyHeat = useMemo(() => regionWeekly(workouts, refDate), [workouts, refDate]);
   const coreWeek = useMemo(() => coreWeekly(workouts), [workouts]);
   const coreEx = useMemo(() => coreByExercise(workouts), [workouts]);
+  const machineCharts = useMemo(
+    () => machinesWithLoads(workouts).slice(0, 6).map((m) => ({ name: m.name, data: machineSeries(workouts, m.name, 8) })),
+    [workouts],
+  );
+  const rest = useMemo(() => restStats(workouts), [workouts]);
   const athleteCompare = useMemo(
     () => athleteMonthly(workouts, "sessoes", refDate),
     [workouts, refDate],
@@ -989,6 +997,113 @@ function Sheet({
               isAnimationActive={false}
             />
           </LineChart>
+        </Card>
+
+        <Card title="Carga por aparelho" subtitle="kg usados em cada sessão, por atleta (os 6 aparelhos mais registrados)">
+          {machineCharts.length === 0 ? (
+            <p className="text-[11px] leading-snug text-[color:var(--rp-muted)]">
+              Nenhum peso por aparelho registrado ainda. Ao salvar um treino com o peso de cada aparelho,
+              a evolução aparece aqui.
+            </p>
+          ) : (
+            <>
+              <InlineLegend
+                items={[...new Set(machineCharts.flatMap((m) => m.data.athletes))].map((name, i) => ({
+                  color: ATHLETE_COLORS[i % ATHLETE_COLORS.length],
+                  label: name,
+                }))}
+              />
+              <div className="mt-1 grid grid-cols-2 gap-3">
+                {machineCharts.map((m) => (
+                  <div key={m.name} className="report-avoid">
+                    <p className="text-center text-[10.5px] font-semibold">{m.name}</p>
+                    <BarChart
+                      width={HALF - 28}
+                      height={130}
+                      data={m.data.rows}
+                      barGap={1}
+                      margin={{ top: 14, right: 4, left: 4, bottom: 0 }}
+                    >
+                      <CartesianGrid vertical={false} stroke={C.grid} />
+                      <XAxis dataKey="label" tick={TICK} axisLine={false} tickLine={false} />
+                      <YAxis hide />
+                      {m.data.athletes.map((name) => {
+                        const idx = [...new Set(machineCharts.flatMap((x) => x.data.athletes))].indexOf(name);
+                        return (
+                          <Bar
+                            key={name}
+                            dataKey={name}
+                            fill={ATHLETE_COLORS[(idx < 0 ? 0 : idx) % ATHLETE_COLORS.length]}
+                            radius={[2, 2, 0, 0]}
+                            isAnimationActive={false}
+                          >
+                            <LabelList
+                              dataKey={name}
+                              position="top"
+                              fontSize={8}
+                              fill={C.muted}
+                              formatter={(v: number) => (v ? String(v).replace(".", ",") : "")}
+                            />
+                          </Bar>
+                        );
+                      })}
+                    </BarChart>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </Card>
+
+        <Card title="Treino × descanso" subtitle="Tempo ativo e de descanso, do timer">
+          {!rest ? (
+            <p className="text-[11px] leading-snug text-[color:var(--rp-muted)]">
+              Nenhuma sessão com o timer de treino e descanso ainda.
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { value: formatDuration(rest.activeMin), label: "tempo ativo" },
+                  { value: formatDuration(rest.restMin), label: "de descanso" },
+                  { value: `${rest.restPct}%`, label: "é descanso" },
+                ].map((tile) => (
+                  <div key={tile.label} className="report-avoid rounded-lg bg-[#fdeee6] px-2 py-2 text-center">
+                    <p className="font-display text-[16px] leading-none tabular-nums">{tile.value}</p>
+                    <p className="mt-1 text-[10px] text-[color:var(--rp-muted)]">{tile.label}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="mb-1 mt-2 text-[10.5px] text-[color:var(--rp-muted)]">
+                Descanso médio por sessão: {formatDuration(rest.avgRestMin)} · {rest.sessions}{" "}
+                {rest.sessions === 1 ? "sessão" : "sessões"} com timer
+              </p>
+              <InlineLegend
+                items={[
+                  { color: ATHLETE_COLORS[0], label: "Ativo" },
+                  { color: ATHLETE_COLORS[2], label: "Descanso" },
+                ]}
+              />
+              <BarChart
+                width={W - 28}
+                height={130}
+                data={rest.series}
+                margin={{ top: 8, right: 8, left: 8, bottom: 0 }}
+              >
+                <CartesianGrid vertical={false} stroke={C.grid} />
+                <XAxis dataKey="label" tick={TICK} axisLine={false} tickLine={false} />
+                <YAxis hide />
+                <Bar dataKey="ativo" stackId="t" fill={ATHLETE_COLORS[0]} isAnimationActive={false} />
+                <Bar
+                  dataKey="descanso"
+                  stackId="t"
+                  fill={ATHLETE_COLORS[2]}
+                  radius={[2, 2, 0, 0]}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </>
+          )}
         </Card>
 
         <Card

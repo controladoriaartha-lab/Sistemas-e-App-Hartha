@@ -314,3 +314,96 @@ export function coreWeekly(workouts: Workout[], maxWeeks = 26): CoreWeekly | nul
     onlyAbdominal,
   };
 }
+
+// ───────────────────────── carga por aparelho ─────────────────────────
+
+export type MachineSummary = { name: string; count: number };
+
+/** Aparelhos com carga registrada, do mais usado para o menos usado. */
+export function machinesWithLoads(workouts: Workout[]): MachineSummary[] {
+  const map = new Map<string, MachineSummary>();
+  for (const w of workouts) {
+    for (const m of w.machineLoads ?? []) {
+      if (!m.loads.some((l) => l.kg > 0)) continue;
+      const key = m.name.trim().toLowerCase();
+      const cur = map.get(key) ?? { name: m.name.trim(), count: 0 };
+      cur.count += 1;
+      map.set(key, cur);
+    }
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "pt-BR"));
+}
+
+export type MachineSeries = {
+  rows: ({ date: string; label: string } & Record<string, number | string | null>)[];
+  athletes: string[];
+  /** ultimo peso e variacao em relacao ao registro anterior, por atleta */
+  latest: { athlete: string; kg: number; delta: number | null }[];
+};
+
+/** Peso de um aparelho ao longo das sessoes (as ultimas `max`), uma coluna por atleta. */
+export function machineSeries(workouts: Workout[], machine: string, max = 10): MachineSeries {
+  const key = machine.trim().toLowerCase();
+  const names = new Map<string, string>();
+  const byDate = new Map<string, Map<string, number>>();
+  for (const w of [...workouts].sort((a, b) => a.date.localeCompare(b.date))) {
+    for (const m of w.machineLoads ?? []) {
+      if (m.name.trim().toLowerCase() !== key) continue;
+      for (const l of m.loads) {
+        if (!(l.kg > 0)) continue;
+        const k = norm(l.athlete);
+        if (!names.has(k)) names.set(k, l.athlete.trim());
+        const day = byDate.get(w.date) ?? new Map<string, number>();
+        day.set(k, Math.max(day.get(k) ?? 0, l.kg));
+        byDate.set(w.date, day);
+      }
+    }
+  }
+  const all = [...byDate.entries()];
+  const shown = all.slice(-max);
+  const athletes = [...names.values()];
+  const rows = shown.map(([date, day]) => {
+    const row: MachineSeries["rows"][number] = { date, label: `${date.slice(8, 10)}/${date.slice(5, 7)}` };
+    for (const [k, name] of names) row[name] = day.get(k) ?? null;
+    return row;
+  });
+  const latest = [...names.entries()].map(([k, athlete]) => {
+    const values = all.map(([, day]) => day.get(k)).filter((v): v is number => v !== undefined);
+    const kg = values[values.length - 1] ?? 0;
+    const prev = values.length > 1 ? values[values.length - 2] : null;
+    return { athlete, kg, delta: prev === null ? null : Math.round((kg - prev) * 10) / 10 };
+  });
+  return { rows, athletes, latest };
+}
+
+// ───────────────────────── treino x descanso ─────────────────────────
+
+export type RestStats = {
+  sessions: number;
+  activeMin: number;
+  restMin: number;
+  restPct: number;
+  avgRestMin: number;
+  series: { label: string; ativo: number; descanso: number }[];
+};
+
+/** Treino x descanso das sessoes que usaram o timer (restMin > 0). Null se nenhuma usou. */
+export function restStats(workouts: Workout[]): RestStats | null {
+  const used = workouts
+    .filter((w) => (w.restMin ?? 0) > 0 && w.durationMin > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (used.length === 0) return null;
+  const rest = used.reduce((s, w) => s + Math.min(w.restMin ?? 0, w.durationMin), 0);
+  const total = used.reduce((s, w) => s + w.durationMin, 0);
+  return {
+    sessions: used.length,
+    activeMin: total - rest,
+    restMin: rest,
+    restPct: total > 0 ? Math.round((rest / total) * 100) : 0,
+    avgRestMin: Math.round(rest / used.length),
+    series: used.slice(-12).map((w) => {
+      const r = Math.min(w.restMin ?? 0, w.durationMin);
+      return { label: `${w.date.slice(8, 10)}/${w.date.slice(5, 7)}`, ativo: w.durationMin - r, descanso: r };
+    }),
+  };
+}

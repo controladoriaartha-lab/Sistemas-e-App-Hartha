@@ -3,13 +3,22 @@ import type { Workout } from "./types";
 
 const STORAGE_KEY = "forja-novo-draft-v1";
 
+/**
+ * Timer unico (treino + descanso): `phase` diz o que esta contando agora; os tempos
+ * ja fechados ficam em trainMs/restMs e o trecho atual comeca em phaseStart.
+ * Os campos "antigos" so existem em rascunhos salvos antes do timer unico.
+ */
 export type NovoTimers = {
-  timerRunning: boolean;
-  timerStart: number | null;
-  timerFinalMs: number | null;
-  restSeconds: number;
-  restRunning: boolean;
-  restEndAt: number | null;
+  phase?: "idle" | "train" | "rest";
+  phaseStart?: number | null;
+  trainMs?: number;
+  restMs?: number;
+  timerRunning?: boolean;
+  timerStart?: number | null;
+  timerFinalMs?: number | null;
+  restSeconds?: number;
+  restRunning?: boolean;
+  restEndAt?: number | null;
 };
 
 export type NovoSnapshot = { workout: Workout; timers: NovoTimers };
@@ -37,12 +46,6 @@ export function loadNovoDraft(): NovoSnapshot | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isSnapshot(parsed)) return null;
-    // Descanso que terminou enquanto o app estava fechado: volta parado, sem apitar atrasado.
-    const { restRunning, restEndAt } = parsed.timers;
-    if (restRunning && (!restEndAt || restEndAt <= Date.now())) {
-      parsed.timers.restRunning = false;
-      parsed.timers.restEndAt = null;
-    }
     return parsed;
   } catch {
     return null;
@@ -77,8 +80,12 @@ export function clearNovoDraft(): void {
 export function isPristineNovo(snapshot: NovoSnapshot): boolean {
   const blank = createBlankWorkout();
   const strip = (w: Workout) => JSON.stringify({ ...w, id: "", date: "", createdAt: "" });
-  const { timerRunning, timerFinalMs, restRunning } = snapshot.timers;
-  return (
-    strip(snapshot.workout) === strip(blank) && !timerRunning && timerFinalMs === null && !restRunning
-  );
+  const t = snapshot.timers;
+  const timerUntouched =
+    (!t.phase || t.phase === "idle") &&
+    !t.trainMs &&
+    !t.restMs &&
+    !t.timerRunning &&
+    (t.timerFinalMs === null || t.timerFinalMs === undefined);
+  return strip(snapshot.workout) === strip(blank) && timerUntouched;
 }

@@ -230,6 +230,7 @@ export function createBlankWorkout(): Workout {
     cardio: [],
     notes: "",
     machineLoads: [],
+    restMin: 0,
     createdAt: new Date().toISOString(),
   };
 }

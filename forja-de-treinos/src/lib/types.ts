@@ -35,6 +35,8 @@ export type Workout = {
   notes: string;
   /** Peso (kg) usado em cada aparelho citado nas notas, por atleta. */
   machineLoads?: MachineLoad[];
+  /** Minutos de descanso dentro da duracao (do timer unico). */
+  restMin?: number;
   createdAt: string;
 };
 

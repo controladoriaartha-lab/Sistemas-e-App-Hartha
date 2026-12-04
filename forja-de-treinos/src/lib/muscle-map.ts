@@ -103,7 +103,7 @@ function coreLoad(w: Workout): Partial<Record<RegionId, number>> | null {
 }
 
 /** Tudo o que um treino diz sobre músculos trabalhados, cada coisa com seu peso (0–1). */
-function workoutSignals(w: Workout): Signal[] {
+function workoutSignals(w: Workout, bestKg: Map<string, number> = new Map()): Signal[] {
   const signals: Signal[] = [];
   const hasCoreLoad = coreLoad(w) !== null;
   const foci = workoutFoci(w);
@@ -132,6 +132,21 @@ function workoutSignals(w: Workout): Signal[] {
     signals.push({ weights: matchCardio(row.kind), scale: 0.7 * volume });
   }
 
+  // Cargas por aparelho: quanto mais pesado (em relação ao melhor peso já registrado naquele
+  // aparelho), mais o músculo dele ressalta. Sem peso registrado, vale só o que as notas dizem.
+  for (const m of w.machineLoads ?? []) {
+    const mine = m.loads.filter(
+      (l) => l.kg > 0 && (w.athletes.length === 0 || w.athletes.some((a) => sameAthlete(a, l.athlete))),
+    );
+    const kg = Math.max(0, ...mine.map((l) => l.kg));
+    const best = bestKg.get(m.name.trim().toLowerCase()) ?? 0;
+    if (kg <= 0 || best <= 0) continue;
+    for (const hit of matchExercises(m.name)) {
+      if (hasCoreLoad && hit.core) continue;
+      signals.push({ weights: hit.weights, scale: 0.35 + 0.35 * Math.min(1, kg / best) });
+    }
+  }
+
   // Notas: exercícios citados no texto livre (vale metade; sem "halter"/"peso" soltos).
   for (const hit of matchExercises(w.notes, { forNotes: true })) {
     if (hasCoreLoad && hit.core) continue;
@@ -147,11 +162,21 @@ function workoutSignals(w: Workout): Signal[] {
  * treinos e normaliza pelo mais trabalhado (1 = o mais ressaltado). Só devolve
  * regiões com algum trabalho, da mais para a menos trabalhada.
  */
-function regionTotals(workouts: Workout[]): Map<RegionId, number> {
+function regionTotals(workouts: Workout[], reference: Workout[] = workouts): Map<RegionId, number> {
   const totals = new Map<RegionId, number>();
+  // melhor peso de cada aparelho entre os treinos considerados
+  const bestKg = new Map<string, number>();
+  for (const w of reference) {
+    for (const m of w.machineLoads ?? []) {
+      for (const l of m.loads) {
+        const key = m.name.trim().toLowerCase();
+        if (l.kg > (bestKg.get(key) ?? 0)) bestKg.set(key, l.kg);
+      }
+    }
+  }
   for (const w of workouts) {
     const untouched = new Map<RegionId, number>();
-    for (const { weights, scale } of workoutSignals(w)) {
+    for (const { weights, scale } of workoutSignals(w, bestKg)) {
       for (const [id, weight] of Object.entries(weights) as [RegionId, number][]) {
         const miss = untouched.get(id) ?? 1;
         untouched.set(id, miss * (1 - Math.min(1, weight * scale)));
@@ -217,7 +242,10 @@ export function regionWeekly(workouts: Workout[], ref: Date, weeksCount = 8): We
   });
   const perWeek = weeks.map(({ start }) => {
     const end = format(addDays(parseISO(start), 6), "yyyy-MM-dd");
-    return regionTotals(workouts.filter((w) => w.date >= start && w.date <= end));
+    return regionTotals(
+      workouts.filter((w) => w.date >= start && w.date <= end),
+      workouts,
+    );
   });
   // Escala do menor ao maior valor que aparece (o menor ja fica visivel, o maior e o mais escuro).
   const positives = perWeek.flatMap((m) => [...m.values()]).filter((v) => v > 0);

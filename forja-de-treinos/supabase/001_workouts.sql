@@ -49,3 +49,6 @@ create policy "workouts_owner_all" on public.workouts
 
 -- Cargas por aparelho (migracao 005): [{ "name": "abducao quadril", "loads": [{ "athlete": "Geovanil", "kg": 20 }] }]
 alter table public.workouts add column if not exists machine_loads jsonb not null default '[]'::jsonb;
+
+-- Minutos de descanso dentro da duracao, do timer unico (migracao 006).
+alter table public.workouts add column if not exists rest_min integer not null default 0;

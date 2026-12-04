@@ -39,8 +39,8 @@ function NewWorkoutPage() {
   }
 
   return (
-    <main className="relative px-5 pb-4 pt-6">
-      <header className="mb-6 flex items-center gap-2">
+    <main className="relative px-5 pb-4 pt-5">
+      <header className="mb-2 flex items-center gap-2">
         <Button variant="ghost" size="icon" aria-label="Voltar" onClick={handleBack}>
           <ArrowLeft />
         </Button>

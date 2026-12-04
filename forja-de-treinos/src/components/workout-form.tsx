@@ -33,7 +33,7 @@ import { formatExtras, parseExtras, type ExtraItem } from "@/lib/extras";
 import type { NovoSnapshot, NovoTimers } from "@/lib/novo-draft";
 import { SuggestionSheet } from "@/components/suggestion-sheet";
 import { hideHistory, unhideHistory, useHiddenHistory } from "@/lib/history-hidden";
-import { getLoad, pruneLoads, removeLoad, renameLoad, setLoad } from "@/lib/machine-loads";
+import { addMachines, getLoad, pruneLoads, removeLoad, renameLoad, setLoad } from "@/lib/machine-loads";
 import {
   DEFAULT_CARDIO_KINDS,
   readRememberedCardio,
@@ -324,6 +324,18 @@ function DecimalField({
   );
 }
 
+/** Dois cartoes com o mesmo nome (apos corrigir um nome): junta no primeiro. */
+function removeDuplicateMachines(list: { name: string; loads: { athlete: string; kg: number }[] }[]) {
+  const seen = new Map<string, { name: string; loads: { athlete: string; kg: number }[] }>();
+  for (const m of list) {
+    const key = m.name.trim().toLowerCase();
+    const cur = seen.get(key);
+    if (!cur) seen.set(key, { ...m, loads: [...m.loads] });
+    else for (const l of m.loads) if (!cur.loads.some((x) => x.athlete === l.athlete)) cur.loads.push(l);
+  }
+  return [...seen.values()];
+}
+
 export function WorkoutForm({
   initial,
   initialTimers,
@@ -341,7 +353,16 @@ export function WorkoutForm({
   onSubmit: (workout: Workout) => void;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState<Workout>(initial);
+  // Os aparelhos das notas viram cartoes de peso (mesmo sem peso ainda); a linha de
+  // "Aparelhos e notas" fica livre so para digitar o proximo.
+  const [draft, setDraft] = useState<Workout>(() => ({
+    ...initial,
+    notes: "",
+    machineLoads: addMachines(
+      initial.machineLoads,
+      noteLines(initial.notes, [...DEFAULT_ATHLETES, ...initial.athletes]).filter((l) => l !== "Aparelhos:"),
+    ),
+  }));
   const foci: Focus[] = workoutFoci(draft);
   const [durationError, setDurationError] = useState("");
   const durationRef = useRef<HTMLInputElement>(null);
@@ -351,7 +372,6 @@ export function WorkoutForm({
   const addExtraType = useWorkoutStore((s) => s.addExtraType);
   const allWorkouts = useWorkoutStore((s) => s.workouts);
   const [notesAll, setNotesAll] = useState(false);
-  const [notesFocused, setNotesFocused] = useState(false);
   // Campo de uma linha fina que cresce so se o texto passar para a linha de baixo.
   const notesRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -385,6 +405,7 @@ export function WorkoutForm({
     for (const w of allWorkouts) {
       const wf = workoutFoci(w);
       for (const line of noteLines(w.notes, noteAthletes)) add(line, wf);
+      for (const m of w.machineLoads ?? []) add(m.name, wf);
     }
     for (const r of Object.values(remembered)) add(r.label, r.foci);
     const wanted = focusKey.split("+") as Focus[];
@@ -518,41 +539,40 @@ export function WorkoutForm({
 
   // Mais de um foco no mesmo treino: o primeiro segue em `focus` (estatisticas
   // e filtros) e todos ficam no rotulo "Pernas + Braços", que ja e salvo.
-  // Aparelhos "firmados" nas notas: cada um ganha uma linha de carga. Enquanto o
-  // texto esta sendo digitado, o ultimo item ainda nao conta (so apos virgula,
-  // quebra de linha ou ao sair do campo), para nao criar linha a cada letra.
-  const committedMachines = useMemo(() => {
-    const items = noteLines(draft.notes, noteAthletes).filter((l) => l !== "Aparelhos:");
-    const typing = notesFocused && !/[,;\n]\s*$/.test(draft.notes);
-    return typing ? items.slice(0, -1) : items;
-  }, [draft.notes, noteAthletes, notesFocused]);
+  // Aparelhos firmados: cada um e um cartao de peso. Ao digitar na linha, o que vem
+  // antes de virgula/ponto e virgula/quebra de linha (e tudo ao sair do campo) vira
+  // cartao e sai da linha, que fica livre para o proximo.
+  const machines = (draft.machineLoads ?? []).map((m) => m.name);
+
+  function commitNotes(text: string, includeLast: boolean) {
+    const parts = text.split(/[,;\n]/);
+    const rest = includeLast ? "" : (parts.pop() ?? "");
+    const items = noteLines(parts.join(","), noteAthletes).filter((l) => l !== "Aparelhos:");
+    setDraft((prev) => ({
+      ...prev,
+      notes: rest,
+      machineLoads: items.length > 0 ? addMachines(prev.machineLoads, items) : prev.machineLoads,
+    }));
+  }
 
   function removeMachine(name: string) {
-    const key = name.toLowerCase();
-    const lines = noteLines(draft.notes, noteAthletes);
-    patch({
-      notes: joinNotes(lines.filter((l) => l.toLowerCase() !== key)),
-      machineLoads: removeLoad(draft.machineLoads, name),
-    });
+    patch({ machineLoads: removeLoad(draft.machineLoads, name) });
   }
 
   function editMachine(name: string) {
     const next = window.prompt("Corrigir o nome do aparelho", name)?.trim().toLocaleLowerCase("pt-BR");
     if (!next || next === name.toLowerCase()) return;
-    const lines = noteLines(draft.notes, noteAthletes).map((l) => (l.toLowerCase() === name.toLowerCase() ? next : l));
     patch({
-      notes: joinNotes([...new Set(lines)]),
-      machineLoads: renameLoad(draft.machineLoads, name, next),
+      machineLoads: removeDuplicateMachines(renameLoad(draft.machineLoads, name, next)),
     });
   }
 
   function toggleNote(label: string) {
     const key = label.toLowerCase();
-    const lines = noteLines(draft.notes, noteAthletes);
-    if (lines.some((l) => l.toLowerCase() === key)) {
-      patch({ notes: joinNotes(lines.filter((l) => l.toLowerCase() !== key)) });
+    if (machines.some((m) => m.toLowerCase() === key)) {
+      patch({ machineLoads: removeLoad(draft.machineLoads, label) });
     } else {
-      patch({ notes: joinNotes([...lines, label]) });
+      patch({ machineLoads: addMachines(draft.machineLoads, [label]) });
     }
   }
 
@@ -756,7 +776,10 @@ export function WorkoutForm({
       }
     }
     setDurationError("");
-    const savedNotes = noteLines(draft.notes, noteAthletes);
+    // O que ainda estava na linha de digitar tambem entra (como aparelho/nota).
+    const leftover = noteLines(draft.notes, noteAthletes).filter((l) => l !== "Aparelhos:");
+    const allMachines = addMachines(draft.machineLoads, leftover);
+    const savedNotes = allMachines.map((m) => m.name);
     rememberNotes(savedNotes, foci);
     void unhideHistory("notes", savedNotes);
     const savedCardio = cardioRows.map((r) => r.kind);
@@ -767,8 +790,9 @@ export function WorkoutForm({
       durationMin,
       muscleGroups: draft.muscleGroups.map((g) => g.trim()).filter(Boolean),
       extras: draft.extras.trim(),
-      notes: draft.notes.trim(),
-      machineLoads: pruneLoads(draft.machineLoads, noteLines(draft.notes, noteAthletes), draft.athletes),
+      // texto das notas = "Aparelhos: a, b" (mantem o corpo humano, o PDF e o historico lendo igual)
+      notes: savedNotes.length > 0 ? joinNotes(["Aparelhos:", ...savedNotes]) : "",
+      machineLoads: pruneLoads(allMachines, draft.athletes),
       core: coreRows,
       cardio: cardioRows,
     });
@@ -859,7 +883,7 @@ export function WorkoutForm({
                 type="button"
                 onClick={() => toggleAthlete(name)}
                 className={cn(
-                  "min-h-14 rounded-full px-5 text-[24px] font-medium transition-colors duration-150",
+                  "min-h-[42px] rounded-full px-5 text-[24px] font-medium transition-colors duration-150",
                   on ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
                 )}
               >
@@ -870,7 +894,7 @@ export function WorkoutForm({
           <button
             type="button"
             onClick={handleNewAthlete}
-            className="inline-flex min-h-14 items-center gap-1 rounded-full border border-dashed border-border px-5 text-[24px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
+            className="inline-flex min-h-[42px] items-center gap-1 rounded-full border border-dashed border-border px-5 text-[24px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
           >
             <Plus className="size-6" />
             Novo
@@ -879,17 +903,17 @@ export function WorkoutForm({
       </Field>
 
       <Field label="Timer de treino">
-        <div className="flex items-center justify-between rounded-2xl bg-muted px-5 py-4">
+        <div className="flex items-center justify-between rounded-2xl bg-muted px-5 py-3">
           <div>
-            <p className="font-display text-4xl tabular-nums tracking-tight text-foreground">
+            <p className="font-display text-4xl leading-none tabular-nums tracking-tight text-foreground">
               {formatStopwatch(timerElapsedMs)}
             </p>
-            <p className="mt-0.5 text-[21px] text-faint">
+            <p className="mt-1 text-[21px] leading-tight text-faint">
               {timerRunning
-                ? "Contando… toque para finalizar"
+                ? "Contando… toque para parar"
                 : timerFinalMs !== null
-                  ? "Parado — toque para iniciar de novo"
-                  : "Toque para iniciar o treino"}
+                  ? "Parado — toque p/ reiniciar"
+                  : "Toque para iniciar"}
             </p>
           </div>
           <button
@@ -897,14 +921,14 @@ export function WorkoutForm({
             onClick={handleTimerToggle}
             aria-label={timerRunning ? "Finalizar timer" : "Iniciar timer"}
             className={cn(
-              "flex size-16 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
+              "flex size-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
               timerRunning ? "bg-danger text-background" : "bg-ok text-background",
             )}
           >
             {timerRunning ? (
-              <Square className="size-7" fill="currentColor" />
+              <Square className="size-6" fill="currentColor" />
             ) : (
-              <Play className="size-8 translate-x-0.5" fill="currentColor" />
+              <Play className="size-7 translate-x-0.5" fill="currentColor" />
             )}
           </button>
         </div>
@@ -1056,13 +1080,18 @@ export function WorkoutForm({
           className="h-14 min-h-14 resize-none overflow-hidden py-3.5"
           placeholder="Aparelho, nota ou descrição…"
           value={draft.notes}
-          onChange={(e) => patch({ notes: e.target.value })}
-          onFocus={() => setNotesFocused(true)}
-          onBlur={() => setNotesFocused(false)}
+          onChange={(e) => {
+            const text = e.target.value;
+            if (/[,;\n]/.test(text)) commitNotes(text, false);
+            else patch({ notes: text });
+          }}
+          onBlur={() => {
+            if (draft.notes.trim()) commitNotes(draft.notes, true);
+          }}
         />
-        {committedMachines.length > 0 && (
+        {machines.length > 0 && (
           <div className="space-y-2.5 pt-1">
-            {committedMachines.map((name) => {
+            {machines.map((name) => {
               const names = draft.athletes.length > 0 ? draft.athletes : ["Atleta"];
               return (
                 <div key={name} className="stat-tile space-y-2 p-3">
@@ -1141,7 +1170,7 @@ export function WorkoutForm({
             return;
           void hideHistory("notes", label);
         }}
-        isSelected={(n) => noteLines(draft.notes, noteAthletes).some((l) => l.toLowerCase() === n.toLowerCase())}
+        isSelected={(n) => machines.some((m) => m.toLowerCase() === n.toLowerCase())}
         onToggle={toggleNote}
         emptyText="Nada guardado ainda. O que você escrever e salvar aparece aqui da próxima vez."
       />
@@ -1501,7 +1530,7 @@ function Segmented<T extends string>({
             disabled={isDisabled?.(opt.value)}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "min-h-14 rounded-md text-[24px] font-medium transition-colors duration-150 disabled:opacity-35",
+              "min-h-[42px] rounded-md text-[24px] font-medium transition-colors duration-150 disabled:opacity-35",
               on ? "bg-foreground text-background" : "text-muted-foreground",
             )}
           >

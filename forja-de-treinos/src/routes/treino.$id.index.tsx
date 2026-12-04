@@ -99,7 +99,7 @@ function WorkoutDetail({
           <Row key={`${row.kind}-${i}`} label="Cardio" value={`${row.kind} (${row.minutes} min)${row.athlete ? ` ${row.athlete}` : ""}`} />
         ))}
         {workout.notes ? <Row label="Nota" value={workout.notes} /> : null}
-        {(workout.machineLoads ?? []).map((m) => (
+        {(workout.machineLoads ?? []).filter((m) => m.loads.length > 0).map((m) => (
           <Row key={m.name} label={`Peso · ${m.name}`} value={describeLoad(m)} />
         ))}
       </dl>

@@ -334,8 +334,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [userId]);
 
   if (splashActive) {
-    const syncing = Boolean(userId) && !sync.firstDone && sync.state !== "error";
-    return <Splash text={syncing ? "Sincronizando seu diário…" : "Carregando…"} />;
+    // Um texto so durante toda a abertura (carregar + sincronizar): trocar o texto no meio
+    // parecia uma segunda tela de abertura.
+    return <Splash text="Carregando e sincronizando…" />;
   }
   if (!userId) return <LoginForm />;
 

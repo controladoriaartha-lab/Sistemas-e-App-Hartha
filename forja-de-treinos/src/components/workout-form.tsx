@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, History, Pause, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, History, Pencil, Play, Plus, Square, Trash2, Volume2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -115,6 +115,58 @@ function formatStopwatch(ms: number): string {
   const m = Math.floor(totalSeconds / 60);
   const s = totalSeconds % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+const REST_VOLUME_KEY = "forja-rest-volume-v1";
+
+function readRestVolume(): number {
+  try {
+    const raw = localStorage.getItem(REST_VOLUME_KEY);
+    const n = raw !== null ? Number(raw) : 0;
+    return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Tres bipes curtos quando o descanso termina — sem depender de nenhum arquivo de
+ * audio. `volume` vai de 0 (nivel ja reforcado de fabrica) a 1 (o dobro disso); passa
+ * por um compressor pra ganho acima de 1 nao estourar/distorcer feio.
+ */
+function playRestBeep(volume = 0) {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof window.AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.setValueAtTime(-18, ctx.currentTime);
+    compressor.ratio.setValueAtTime(14, ctx.currentTime);
+    compressor.connect(ctx.destination);
+    const peak = 1 + Math.min(1, Math.max(0, volume));
+    const tone = (freq: number, start: number, duration: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + start);
+      gain.gain.exponentialRampToValueAtTime(peak, ctx.currentTime + start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + duration);
+      osc.connect(gain);
+      gain.connect(compressor);
+      osc.start(ctx.currentTime + start);
+      osc.stop(ctx.currentTime + start + duration + 0.05);
+    };
+    tone(1760, 0, 0.16);
+    tone(1760, 0.2, 0.16);
+    tone(2349, 0.4, 0.3);
+    setTimeout(() => void ctx.close(), 1200);
+  } catch {
+    // aparelho sem suporte a Web Audio — segue sem som, nao quebra o timer
+  }
 }
 
 /**
@@ -551,55 +603,87 @@ export function WorkoutForm({
     setParts(rest.length === 1 ? [{ focus: rest[0].focus, athletes: null }] : rest);
   }
 
-  // Timer unico (treino + descanso), um botao so: Iniciar -> Descansar -> Treinar ->
-  // Descansar... O relogio grande soma os dois; abaixo ficam o tempo de treino e o
-  // de descanso. A Duracao recebe o total a cada toque e ao Salvar treino, e o
-  // descanso fica gravado no treino (restMin) para o Painel. So conta enquanto esta
-  // tela fica aberta, como o resto do rascunho.
-  type Phase = "idle" | "train" | "rest";
-  const legacy = initialTimers;
-  const [phase, setPhase] = useState<Phase>(
-    legacy?.phase ?? (legacy?.timerRunning && legacy.timerStart ? "train" : "idle"),
+  // Timers, numa caixa so mas separados:
+  //  - Treino: iniciar / encerrar. O relogio conta o treino inteiro (o descanso ja
+  //    esta dentro). Ao encerrar, o tempo vai para a Duracao.
+  //  - Descanso: contagem regressiva com iniciar / encerrar, mais e menos (de 15 em
+  //    15s) e volume do alarme. O descanso realmente usado fica gravado no treino
+  //    (restMin) para o Painel. So conta enquanto esta tela fica aberta.
+  const saved = initialTimers;
+  // Rascunho salvo pela versao anterior (timer unico): converte para os campos atuais.
+  const fromOld = saved?.phase !== undefined;
+  const oldTotal = (saved?.trainMs ?? 0) + (saved?.restMs ?? 0);
+  const [timerRunning, setTimerRunning] = useState(
+    fromOld ? saved?.phase !== "idle" : (saved?.timerRunning ?? false),
   );
-  const [phaseStart, setPhaseStart] = useState<number | null>(
-    legacy?.phaseStart ?? (legacy?.timerRunning ? (legacy.timerStart ?? null) : null),
+  const [timerStart, setTimerStart] = useState<number | null>(
+    fromOld ? (saved?.phase !== "idle" ? Date.now() - oldTotal : null) : (saved?.timerStart ?? null),
   );
-  const [trainMs, setTrainMs] = useState(legacy?.trainMs ?? legacy?.timerFinalMs ?? 0);
-  const [restMs, setRestMs] = useState(legacy?.restMs ?? 0);
+  const [timerFinalMs, setTimerFinalMs] = useState<number | null>(
+    fromOld ? (saved?.phase === "idle" && oldTotal > 0 ? oldTotal : null) : (saved?.timerFinalMs ?? null),
+  );
+  const [restUsedMs, setRestUsedMs] = useState(fromOld ? (saved?.restMs ?? 0) : (saved?.restUsedMs ?? 0));
   const [, setTimerTick] = useState(0);
 
-  const segmentMs = phase !== "idle" && phaseStart ? Math.max(0, Date.now() - phaseStart) : 0;
-  const liveTrainMs = trainMs + (phase === "train" ? segmentMs : 0);
-  const liveRestMs = restMs + (phase === "rest" ? segmentMs : 0);
-  const totalMs = Math.min(TIMER_MAX_MS, liveTrainMs + liveRestMs);
+  function trainElapsed(now = Date.now()) {
+    return timerRunning && timerStart ? Math.min(now - timerStart, TIMER_MAX_MS) : (timerFinalMs ?? 0);
+  }
 
-  function timeFields(train: number, rest: number) {
-    const total = Math.min(TIMER_MAX_MS, train + rest);
+  // Descanso (declarado antes porque o encerrar do treino tambem fecha o descanso).
+  const REST_DEFAULT_SECONDS = 60;
+  const REST_STEP_SECONDS = 15;
+  const REST_MIN_SECONDS = 15;
+  const REST_MAX_SECONDS = 600;
+  const [restSeconds, setRestSeconds] = useState(saved?.restSeconds ?? REST_DEFAULT_SECONDS);
+  const [restRunning, setRestRunning] = useState(saved?.restRunning ?? false);
+  const [restEndAt, setRestEndAt] = useState<number | null>(saved?.restEndAt ?? null);
+  const [restStartedAt, setRestStartedAt] = useState<number | null>(saved?.restStartedAt ?? null);
+  const [, setRestTick] = useState(0);
+  const [restVolume, setRestVolume] = useState(readRestVolume);
+  const restPreviewTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Descanso usado ate agora (fechado + trecho em andamento, que vai ate o fim da contagem). */
+  function restUsedNow(now = Date.now()) {
+    const seg =
+      restRunning && restStartedAt ? Math.max(0, Math.min(now, restEndAt ?? now) - restStartedAt) : 0;
+    return restUsedMs + seg;
+  }
+
+  function timeFields(totalMs: number, restMs: number) {
+    const total = Math.min(TIMER_MAX_MS, totalMs);
     return {
       durationMin: Math.max(0, Math.round(total / 60000)),
-      restMin: Math.max(0, Math.round(Math.min(rest, total) / 60000)),
+      restMin: Math.max(0, Math.round(Math.min(restMs, total) / 60000)),
     };
   }
 
-  // Esqueceu o timer ligado: passou de 3h, ele para sozinho em 3h exatas (a Duracao
-  // fica em 3h). Vale tambem ao reabrir um rascunho salvo.
+  /** Fecha a contagem do descanso (acumulando o que foi usado). */
+  function closeRest(now = Date.now()) {
+    if (restRunning) {
+      setRestUsedMs(restUsedNow(now));
+      setRestRunning(false);
+      setRestEndAt(null);
+      setRestStartedAt(null);
+    }
+  }
+
+  // Esqueceu o treino ligado: passou de 3h, ele para sozinho em 3h exatas e deixa esse
+  // tempo na Duracao. Vale tambem ao reabrir um rascunho salvo.
   useEffect(() => {
-    if (phase === "idle") return;
+    if (!timerRunning || !timerStart) return;
     const finishIfDue = () => {
-      const seg = phaseStart ? Math.max(0, Date.now() - phaseStart) : 0;
-      const train = trainMs + (phase === "train" ? seg : 0);
-      const rest = restMs + (phase === "rest" ? seg : 0);
-      if (train + rest < TIMER_MAX_MS) return false;
-      const over = train + rest - TIMER_MAX_MS;
-      const t = phase === "train" ? train - over : train;
-      const r = phase === "rest" ? rest - over : rest;
-      setPhase("idle");
-      setPhaseStart(null);
-      setTrainMs(t);
-      setRestMs(r);
+      if (Date.now() - timerStart < TIMER_MAX_MS) return false;
+      const rest = restUsedNow(timerStart + TIMER_MAX_MS);
+      setTimerRunning(false);
+      setTimerStart(null);
+      setTimerFinalMs(TIMER_MAX_MS);
+      setRestUsedMs(rest);
+      setRestRunning(false);
+      setRestEndAt(null);
+      setRestStartedAt(null);
       setDurationError("");
-      setDraft((prev) => ({ ...prev, ...timeFields(t, r) }));
-      toast.info("O timer parou em 3h e a duração ficou em 3h.");
+      setDraft((prev) => ({ ...prev, ...timeFields(TIMER_MAX_MS, rest) }));
+      toast.info("O timer de treino parou em 3h e a duração ficou em 3h.");
       return true;
     };
     if (finishIfDue()) return;
@@ -607,43 +691,114 @@ export function WorkoutForm({
       if (!finishIfDue()) setTimerTick((t) => t + 1);
     }, 1000);
     return () => clearInterval(id);
-  }, [phase, phaseStart, trainMs, restMs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerRunning, timerStart]);
+
+  const timerElapsedMs = trainElapsed();
 
   function handleTimerToggle() {
     const now = Date.now();
-    if (phase === "idle") {
-      // comecando (ou recomecando) do zero em treino
-      setTrainMs(0);
-      setRestMs(0);
-      setPhaseStart(now);
-      setPhase("train");
-      return;
+    if (timerRunning) {
+      // Encerrar: o tempo vai para a Duracao e o descanso em andamento tambem fecha.
+      const elapsed = trainElapsed(now);
+      const rest = restUsedNow(now);
+      closeRest(now);
+      setTimerRunning(false);
+      setTimerStart(null);
+      setTimerFinalMs(elapsed);
+      setDurationError("");
+      patch(timeFields(elapsed, rest));
+    } else {
+      setTimerStart(now);
+      setTimerFinalMs(null);
+      setRestUsedMs(0);
+      setTimerRunning(true);
     }
-    // fecha o trecho atual e troca de fase
-    const seg = phaseStart ? Math.max(0, now - phaseStart) : 0;
-    const train = trainMs + (phase === "train" ? seg : 0);
-    const rest = restMs + (phase === "rest" ? seg : 0);
-    setTrainMs(train);
-    setRestMs(rest);
-    setPhaseStart(now);
-    setPhase(phase === "train" ? "rest" : "train");
-    setDurationError("");
-    patch(timeFields(train, rest));
-  }
-
-  function handleTimerReset() {
-    setPhase("idle");
-    setPhaseStart(null);
-    setTrainMs(0);
-    setRestMs(0);
   }
 
   useEffect(() => {
     onSnapshot?.({
       workout: draft,
-      timers: { phase, phaseStart, trainMs, restMs },
+      timers: {
+        timerRunning,
+        timerStart,
+        timerFinalMs,
+        restSeconds,
+        restRunning,
+        restEndAt,
+        restStartedAt,
+        restUsedMs,
+      },
     });
-  }, [onSnapshot, draft, phase, phaseStart, trainMs, restMs]);
+  }, [
+    onSnapshot,
+    draft,
+    timerRunning,
+    timerStart,
+    timerFinalMs,
+    restSeconds,
+    restRunning,
+    restEndAt,
+    restStartedAt,
+    restUsedMs,
+  ]);
+
+  useEffect(() => {
+    if (!restRunning || !restEndAt) return;
+    const id = setInterval(() => {
+      if (Date.now() >= restEndAt) {
+        // acabou a contagem: soma o descanso inteiro, apita e para
+        setRestUsedMs((used) => used + Math.max(0, restEndAt - (restStartedAt ?? restEndAt)));
+        setRestRunning(false);
+        setRestEndAt(null);
+        setRestStartedAt(null);
+        playRestBeep(restVolume);
+      } else {
+        setRestTick((t) => t + 1);
+      }
+    }, 250);
+    return () => clearInterval(id);
+  }, [restRunning, restEndAt, restStartedAt, restVolume]);
+
+  function handleRestVolumeChange(next: number) {
+    const clamped = Math.min(1, Math.max(0, next));
+    setRestVolume(clamped);
+    try {
+      localStorage.setItem(REST_VOLUME_KEY, String(clamped));
+    } catch {
+      // Privado/sem espaco: so nao salva a preferencia pra proxima vez.
+    }
+    if (restPreviewTimeout.current) clearTimeout(restPreviewTimeout.current);
+    restPreviewTimeout.current = setTimeout(() => playRestBeep(clamped), 150);
+  }
+
+  const restRemainingMs =
+    restRunning && restEndAt ? Math.max(0, restEndAt - Date.now()) : restSeconds * 1000;
+
+  function handleRestStart() {
+    if (restRunning) return;
+    const now = Date.now();
+    setRestStartedAt(now);
+    setRestEndAt(now + restSeconds * 1000);
+    setRestRunning(true);
+  }
+
+  function handleRestStop() {
+    // Encerrar: cancela a contagem e volta para o tempo configurado.
+    closeRest();
+  }
+
+  function adjustRest(deltaSeconds: number) {
+    if (restRunning) {
+      setRestEndAt((prev) =>
+        Math.max(Date.now() + 1000, (prev ?? Date.now()) + deltaSeconds * 1000),
+      );
+    } else {
+      setRestSeconds((v) =>
+        Math.max(REST_MIN_SECONDS, Math.min(REST_MAX_SECONDS, v + deltaSeconds)),
+      );
+    }
+  }
 
   const cardioRows = draft.cardio.filter((row) => row.kind.trim() && row.minutes > 0);
   const cardioTotal = cardioRows.reduce((sum, row) => sum + row.minutes, 0);
@@ -657,9 +812,9 @@ export function WorkoutForm({
     // ja traz os proprios minutos; musculacao e core nao.
     let durationMin = draft.durationMin;
     let restMin = draft.restMin ?? 0;
-    if (phase !== "idle") {
-      // timer ainda ligado: o total dele vale como duracao
-      const fields = timeFields(liveTrainMs, liveRestMs);
+    if (timerRunning) {
+      // treino ainda cronometrando: o total dele vale como duracao
+      const fields = timeFields(trainElapsed(), restUsedNow());
       durationMin = Math.max(1, fields.durationMin);
       restMin = fields.restMin;
     }
@@ -806,76 +961,115 @@ export function WorkoutForm({
       </Field>
 
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-3">
-          <Label>Timer</Label>
-          {(phase !== "idle" || totalMs > 0) && (
-            <button
-              type="button"
-              onClick={handleTimerReset}
-              aria-label="Zerar timer"
-              className="flex min-h-9 items-center gap-1 rounded-full px-3 text-[18px] font-medium text-muted-foreground ring-1 ring-border"
-            >
-              <Trash2 className="size-4" />
-              Zerar
-            </button>
-          )}
-        </div>
-        <div className="rounded-2xl bg-muted px-5 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-display text-4xl leading-none tabular-nums tracking-tight text-foreground">
-                {formatStopwatch(totalMs)}
-              </p>
-              <p className="mt-1 whitespace-nowrap text-[21px] leading-tight text-faint">
-                {phase === "idle"
-                  ? totalMs > 0
-                    ? "Parado — reiniciar"
-                    : "Toque para iniciar"
-                  : phase === "train"
-                    ? "Toque p/ descansar"
-                    : "Toque p/ treinar"}
-              </p>
+        <Label>Timer</Label>
+        {/* Uma caixa 3D so, com duas partes separadas: treino (em cima) e descanso (embaixo). */}
+        <div className="stat-tile overflow-hidden">
+          <div className="px-4 py-3">
+            <p className="text-[18px] font-medium uppercase tracking-widest text-faint">Treino</p>
+            <div className="mt-0.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-display text-4xl leading-none tabular-nums tracking-tight text-foreground">
+                  {formatStopwatch(timerElapsedMs)}
+                </p>
+                <p className="mt-1 whitespace-nowrap text-[20px] leading-tight text-faint">
+                  {timerRunning ? "Contando…" : timerFinalMs !== null ? "Encerrado" : "Toque p/ iniciar"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleTimerToggle}
+                aria-label={timerRunning ? "Encerrar treino" : "Iniciar treino"}
+                className={cn(
+                  "flex size-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
+                  timerRunning ? "bg-danger text-background" : "bg-ok text-background",
+                )}
+              >
+                {timerRunning ? (
+                  <Square className="size-6" fill="currentColor" />
+                ) : (
+                  <Play className="size-7 translate-x-0.5" fill="currentColor" />
+                )}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleTimerToggle}
-              aria-label={
-                phase === "idle" ? "Iniciar timer" : phase === "train" ? "Descansar" : "Voltar ao treino"
-              }
-              className={cn(
-                "flex size-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
-                phase === "train" ? "bg-warn text-background" : "bg-ok text-background",
-              )}
-            >
-              {phase === "train" ? (
-                <Pause className="size-6" fill="currentColor" />
-              ) : (
-                <Play className="size-7 translate-x-0.5" fill="currentColor" />
-              )}
-            </button>
           </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <div
-              className={cn(
-                "rounded-xl bg-background/50 px-3 py-1.5",
-                phase === "train" && "ring-1 ring-ok/60",
-              )}
-            >
-              <p className="text-[16px] leading-tight text-faint">Treino</p>
-              <p className="font-display text-[22px] leading-tight tabular-nums text-foreground">
-                {formatStopwatch(liveTrainMs)}
+
+          <div className="border-t border-border/70 px-4 py-3">
+            <p className="text-[18px] font-medium uppercase tracking-widest text-faint">Descanso</p>
+            <div className="mt-0.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p
+                  className={cn(
+                    "font-display text-4xl leading-none tabular-nums tracking-tight",
+                    restRunning ? "text-warn" : "text-foreground",
+                  )}
+                >
+                  {formatStopwatch(restRemainingMs)}
+                </p>
+                <p className="mt-1 whitespace-nowrap text-[20px] leading-tight text-faint">
+                  {restRunning ? "Descansando…" : "Toque p/ iniciar"}
+                </p>
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  onClick={handleRestStart}
+                  disabled={restRunning}
+                  aria-label="Iniciar descanso"
+                  className="flex size-12 items-center justify-center rounded-full bg-ok text-background transition-opacity duration-150 disabled:opacity-35"
+                >
+                  <Play className="size-7 translate-x-0.5" fill="currentColor" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRestStop}
+                  disabled={!restRunning}
+                  aria-label="Encerrar descanso"
+                  className="flex size-12 items-center justify-center rounded-full bg-danger text-background transition-opacity duration-150 disabled:opacity-35"
+                >
+                  <Square className="size-6" fill="currentColor" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                type="button"
+                aria-label="Diminuir tempo de descanso"
+                onClick={() => adjustRest(-REST_STEP_SECONDS)}
+                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-danger text-background active:brightness-90"
+              >
+                <ChevronDown className="size-6" strokeWidth={3} />
+              </button>
+              <button
+                type="button"
+                aria-label="Aumentar tempo de descanso"
+                onClick={() => adjustRest(REST_STEP_SECONDS)}
+                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-ok text-background active:brightness-90"
+              >
+                <ChevronUp className="size-6" strokeWidth={3} />
+              </button>
+              <p className="flex-1 text-center text-[20px] tabular-nums leading-tight text-faint">
+                {restRunning
+                  ? "ajustar o que falta"
+                  : `tempo: ${formatStopwatch(restSeconds * 1000)}`}
               </p>
             </div>
-            <div
-              className={cn(
-                "rounded-xl bg-background/50 px-3 py-1.5",
-                phase === "rest" && "ring-1 ring-warn/60",
-              )}
-            >
-              <p className="text-[16px] leading-tight text-faint">Descanso</p>
-              <p className="font-display text-[22px] leading-tight tabular-nums text-foreground">
-                {formatStopwatch(liveRestMs)}
-              </p>
+
+            <div className="mt-3 flex items-center gap-3">
+              <Volume2 className="size-5 shrink-0 text-faint" />
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={10}
+                value={Math.round(restVolume * 100)}
+                onChange={(e) => handleRestVolumeChange(Number(e.target.value) / 100)}
+                aria-label="Volume do alarme do descanso"
+                className="h-2 flex-1 cursor-pointer appearance-none rounded-full bg-border accent-ok [&::-moz-range-thumb]:size-7 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-ok [&::-webkit-slider-thumb]:size-7 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-ok"
+              />
+              <span className="w-14 shrink-0 text-right text-[20px] tabular-nums text-faint">
+                {Math.round(restVolume * 100)}%
+              </span>
             </div>
           </div>
         </div>

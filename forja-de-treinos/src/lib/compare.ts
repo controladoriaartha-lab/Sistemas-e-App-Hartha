@@ -126,6 +126,13 @@ export function workoutLoads(w: Workout): Map<string, number> {
     if (!owner) continue;
     out.set(owner, Math.max(out.get(owner) ?? 0, kg));
   }
+  // Peso por aparelho (linhas de "Aparelhos e notas"): vale a maior carga de cada atleta.
+  for (const m of w.machineLoads ?? []) {
+    for (const l of m.loads) {
+      const owner = l.athlete.trim();
+      if (owner && l.kg > 0) out.set(owner, Math.max(out.get(owner) ?? 0, l.kg));
+    }
+  }
   // Peso digitado em "Outros treinos": vale para o atleta da linha ou, sem atleta, para todos do treino.
   for (const item of parseExtras(w.extras, w.athletes)) {
     if (!item.weight || item.weight <= 0) continue;

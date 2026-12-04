@@ -173,8 +173,11 @@ export function renderWebManifest(hostHeader) {
       background_color: "#0c0b0a",
       theme_color: "#0c0b0a",
       icons: [
-        { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-        { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+        // "any": e o que o Android usa na tela de abertura (antes do app carregar).
+        // Quadrado do mesmo preto do app: assim so aparece o logo grande do proprio app,
+        // sem um segundo logo pequeno antes dele. O icone do celular e o "maskable" abaixo.
+        { src: "/icon-splash-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+        { src: "/icon-splash-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
         // "maskable": o Android usa a imagem inteira como icone do app (sem
         // placa branca ao redor nem logo encolhido).
         { src: "/icon-full-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },

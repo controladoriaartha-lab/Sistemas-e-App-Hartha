@@ -229,6 +229,7 @@ export function createBlankWorkout(): Workout {
     core: [{ exercise: "Abdominal", sets: 3, reps: 12 }],
     cardio: [],
     notes: "",
+    machineLoads: [],
     createdAt: new Date().toISOString(),
   };
 }

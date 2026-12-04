@@ -5,6 +5,7 @@ import { IntensityBadge } from "@/components/intensity-badge";
 import { Button } from "@/components/ui/button";
 import { displayExtras, formatDuration, formatFullDate, formatWeekday } from "@/lib/format";
 import { useWorkoutStore } from "@/store/workouts";
+import { describeLoad } from "@/lib/machine-loads";
 import { displayFocusLabel, type Workout } from "@/lib/types";
 
 export const Route = createFileRoute("/treino/$id/")({ component: WorkoutDetailPage });
@@ -98,6 +99,9 @@ function WorkoutDetail({
           <Row key={`${row.kind}-${i}`} label="Cardio" value={`${row.kind} (${row.minutes} min)${row.athlete ? ` ${row.athlete}` : ""}`} />
         ))}
         {workout.notes ? <Row label="Nota" value={workout.notes} /> : null}
+        {(workout.machineLoads ?? []).map((m) => (
+          <Row key={m.name} label={`Peso · ${m.name}`} value={describeLoad(m)} />
+        ))}
       </dl>
 
       <div className="mt-4 grid grid-cols-2 gap-2">

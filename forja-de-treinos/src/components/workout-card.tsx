@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { IntensityBadge } from "@/components/intensity-badge";
 import { displayExtras, formatDayMonth, formatDuration, formatWeekday } from "@/lib/format";
+import { describeLoad } from "@/lib/machine-loads";
 import { displayFocusLabel, type Workout } from "@/lib/types";
 import { useWorkoutStore } from "@/store/workouts";
 
@@ -86,6 +87,9 @@ export function WorkoutCard({ workout }: { workout: Workout }) {
             <Row key={`${row.kind}-${i}`} label="Cardio" value={`${row.kind} (${row.minutes} min)${row.athlete ? ` ${row.athlete}` : ""}`} />
           ))}
           {workout.notes ? <Row label="Nota" value={workout.notes} /> : null}
+          {(workout.machineLoads ?? []).map((m) => (
+            <Row key={m.name} label={`Peso · ${m.name}`} value={describeLoad(m)} />
+          ))}
         </dl>
 
         {chips.length > 0 && (

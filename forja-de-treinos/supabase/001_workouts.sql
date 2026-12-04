@@ -46,3 +46,6 @@ create policy "workouts_owner_all" on public.workouts
   for all to authenticated
   using (owner_id = auth.uid())
   with check (owner_id = auth.uid());
+
+-- Cargas por aparelho (migracao 005): [{ "name": "abducao quadril", "loads": [{ "athlete": "Geovanil", "kg": 20 }] }]
+alter table public.workouts add column if not exists machine_loads jsonb not null default '[]'::jsonb;

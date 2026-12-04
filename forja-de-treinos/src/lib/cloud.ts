@@ -27,6 +27,7 @@ type Row = {
   core: Workout["core"];
   cardio: Workout["cardio"];
   notes: string;
+  machine_loads?: Workout["machineLoads"] | null;
   created_at: string;
 };
 
@@ -48,6 +49,7 @@ function toRow(w: Workout, ownerId: string) {
     core: w.core,
     cardio: w.cardio,
     notes: w.notes,
+    machine_loads: w.machineLoads ?? [],
     created_at: w.createdAt,
   };
 }
@@ -69,6 +71,7 @@ function fromRow(r: Row): Workout {
     core: r.core,
     cardio: r.cardio,
     notes: r.notes,
+    machineLoads: r.machine_loads ?? [],
     createdAt: r.created_at,
   };
 }

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, History, Play, Plus, Square, Trash2, Volume2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, History, Pencil, Play, Plus, Square, Trash2, Volume2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,6 +33,7 @@ import { formatExtras, parseExtras, type ExtraItem } from "@/lib/extras";
 import type { NovoSnapshot, NovoTimers } from "@/lib/novo-draft";
 import { SuggestionSheet } from "@/components/suggestion-sheet";
 import { hideHistory, unhideHistory, useHiddenHistory } from "@/lib/history-hidden";
+import { getLoad, pruneLoads, removeLoad, renameLoad, setLoad } from "@/lib/machine-loads";
 import {
   DEFAULT_CARDIO_KINDS,
   readRememberedCardio,
@@ -347,6 +348,7 @@ export function WorkoutForm({
   const addExtraType = useWorkoutStore((s) => s.addExtraType);
   const allWorkouts = useWorkoutStore((s) => s.workouts);
   const [notesAll, setNotesAll] = useState(false);
+  const [notesFocused, setNotesFocused] = useState(false);
   const [notesSheet, setNotesSheet] = useState(false);
 
   const noteAthletes = useMemo(
@@ -505,6 +507,34 @@ export function WorkoutForm({
 
   // Mais de um foco no mesmo treino: o primeiro segue em `focus` (estatisticas
   // e filtros) e todos ficam no rotulo "Pernas + Braços", que ja e salvo.
+  // Aparelhos "firmados" nas notas: cada um ganha uma linha de carga. Enquanto o
+  // texto esta sendo digitado, o ultimo item ainda nao conta (so apos virgula,
+  // quebra de linha ou ao sair do campo), para nao criar linha a cada letra.
+  const committedMachines = useMemo(() => {
+    const items = noteLines(draft.notes, noteAthletes).filter((l) => l !== "Aparelhos:");
+    const typing = notesFocused && !/[,;\n]\s*$/.test(draft.notes);
+    return typing ? items.slice(0, -1) : items;
+  }, [draft.notes, noteAthletes, notesFocused]);
+
+  function removeMachine(name: string) {
+    const key = name.toLowerCase();
+    const lines = noteLines(draft.notes, noteAthletes);
+    patch({
+      notes: joinNotes(lines.filter((l) => l.toLowerCase() !== key)),
+      machineLoads: removeLoad(draft.machineLoads, name),
+    });
+  }
+
+  function editMachine(name: string) {
+    const next = window.prompt("Corrigir o nome do aparelho", name)?.trim().toLocaleLowerCase("pt-BR");
+    if (!next || next === name.toLowerCase()) return;
+    const lines = noteLines(draft.notes, noteAthletes).map((l) => (l.toLowerCase() === name.toLowerCase() ? next : l));
+    patch({
+      notes: joinNotes([...new Set(lines)]),
+      machineLoads: renameLoad(draft.machineLoads, name, next),
+    });
+  }
+
   function toggleNote(label: string) {
     const key = label.toLowerCase();
     const lines = noteLines(draft.notes, noteAthletes);
@@ -727,6 +757,7 @@ export function WorkoutForm({
       muscleGroups: draft.muscleGroups.map((g) => g.trim()).filter(Boolean),
       extras: draft.extras.trim(),
       notes: draft.notes.trim(),
+      machineLoads: pruneLoads(draft.machineLoads, noteLines(draft.notes, noteAthletes), draft.athletes),
       core: coreRows,
       cardio: cardioRows,
     });
@@ -1013,7 +1044,56 @@ export function WorkoutForm({
           placeholder="Aparelhos, cargas, como foi o treino…"
           value={draft.notes}
           onChange={(e) => patch({ notes: e.target.value })}
+          onFocus={() => setNotesFocused(true)}
+          onBlur={() => setNotesFocused(false)}
         />
+        {committedMachines.length > 0 && (
+          <div className="space-y-3 pt-1">
+            <p className="text-[19px] text-faint">Peso usado em cada aparelho nesta sessão</p>
+            {committedMachines.map((name) => (
+              <div key={name} className="stat-tile space-y-3 p-3.5">
+                <p className="break-words font-display text-[26px] leading-tight text-foreground">{name}</p>
+                <div className={cn("grid gap-2", draft.athletes.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+                  {(draft.athletes.length > 0 ? draft.athletes : ["Atleta"]).map((athlete) => (
+                    <div key={athlete}>
+                      {draft.athletes.length > 1 && (
+                        <p className="mb-1 pl-1 text-[17px] text-faint">{athlete}</p>
+                      )}
+                      <DecimalField
+                        value={getLoad(draft.machineLoads, name, athlete)}
+                        max={500}
+                        step={2.5}
+                        aria-label={`Peso de ${athlete} em ${name}`}
+                        onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => editMachine(name)}
+                    aria-label={`Editar ${name}`}
+                    className="btn-3d flex h-10 items-center gap-1.5 px-4 text-[18px] font-medium"
+                  >
+                    <Pencil className="size-4" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    data-danger="true"
+                    onClick={() => removeMachine(name)}
+                    aria-label={`Excluir ${name}`}
+                    className="btn-3d flex h-10 items-center gap-1.5 px-4 text-[18px] font-medium"
+                  >
+                    <Trash2 className="size-4" />
+                    Excluir
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       <SuggestionSheet
         open={notesSheet}

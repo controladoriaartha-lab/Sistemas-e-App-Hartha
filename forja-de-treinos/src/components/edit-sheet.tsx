@@ -64,7 +64,7 @@ export function EditSheet({
           {fields.map((f) => (
             <label key={f.key} className="fuse block">
               <span className="fuse-label">{f.label}</span>
-              <span className="fuse-body block">
+              <span className="block">
                 <input
                   value={values[f.key] ?? ""}
                   placeholder={f.placeholder}

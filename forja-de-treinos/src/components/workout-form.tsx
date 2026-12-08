@@ -1243,8 +1243,8 @@ export function WorkoutForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-4 gap-y-4">
-        <div>
+      <div className="space-y-2">
+        <div className="fuse-row">
           <Fuse label="Duração (min)">
             <NumberField
               bare
@@ -1259,25 +1259,23 @@ export function WorkoutForm({
               }}
             />
           </Fuse>
-          {draft.durationMin > 0 ? (
-            <p className="mt-1 text-[24px] tabular-nums text-faint">
-              {formatDuration(draft.durationMin)}
-            </p>
-          ) : cardioTotal > 0 ? (
-            <p className="mt-1 text-[24px] text-faint">
-              Vale o tempo do cardio: {formatDuration(cardioTotal)}
-            </p>
-          ) : null}
+          <Fuse label="Aparelhos">
+            <NumberField bare min={0} max={20} value={draft.machines} onChange={(v) => patch({ machines: v })} />
+          </Fuse>
         </div>
-        <Fuse label="Aparelhos" className="self-start">
-          <NumberField bare min={0} max={20} value={draft.machines} onChange={(v) => patch({ machines: v })} />
-        </Fuse>
-        <Fuse label="Séries">
-          <NumberField bare min={0} max={10} value={draft.sets} onChange={(v) => patch({ sets: v })} />
-        </Fuse>
-        <Fuse label="Repetições">
-          <NumberField bare min={0} max={50} value={draft.reps} onChange={(v) => patch({ reps: v })} />
-        </Fuse>
+        {draft.durationMin > 0 ? (
+          <p className="text-[24px] tabular-nums text-faint">{formatDuration(draft.durationMin)}</p>
+        ) : cardioTotal > 0 ? (
+          <p className="text-[24px] text-faint">Vale o tempo do cardio: {formatDuration(cardioTotal)}</p>
+        ) : null}
+        <div className="fuse-row">
+          <Fuse label="Séries">
+            <NumberField bare min={0} max={10} value={draft.sets} onChange={(v) => patch({ sets: v })} />
+          </Fuse>
+          <Fuse label="Repetições">
+            <NumberField bare min={0} max={50} value={draft.reps} onChange={(v) => patch({ reps: v })} />
+          </Fuse>
+        </div>
       </div>
 
       {durationError && (
@@ -1788,7 +1786,7 @@ function Fuse({
   return (
     <div className={cn("fuse", className)} data-size={large ? "lg" : undefined}>
       <span className="fuse-label">{label}</span>
-      <div className="fuse-body">{children}</div>
+      <div>{children}</div>
     </div>
   );
 }

@@ -80,11 +80,11 @@ export function WorkoutCard({ workout }: { workout: Workout }) {
             <Row
               key={`${row.exercise}-${i}`}
               label="Core"
-              value={`${row.exercise} (${row.sets}×${row.reps})${row.athlete ? ` ${row.athlete}` : ""}`}
+              value={`${row.exercise} (${row.sets}×${row.reps}${row.weight ? ` ${String(row.weight).replace(".", ",")} kg` : ""})${row.athlete ? ` ${row.athlete}` : ""}`}
             />
           ))}
           {workout.cardio.map((row, i) => (
-            <Row key={`${row.kind}-${i}`} label="Cardio" value={`${row.kind} (${row.minutes} min)${row.athlete ? ` ${row.athlete}` : ""}`} />
+            <Row key={`${row.kind}-${i}`} label="Cardio" value={`${row.kind} (${row.minutes} min${row.weight ? `, ${String(row.weight).replace(".", ",")} kg` : ""})${row.athlete ? ` ${row.athlete}` : ""}`} />
           ))}
           {workout.notes ? <Row label="Nota" value={workout.notes} /> : null}
           {(workout.machineLoads ?? []).filter((m) => m.loads.length > 0).map((m) => (

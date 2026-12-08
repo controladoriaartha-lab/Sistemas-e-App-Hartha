@@ -69,6 +69,11 @@ type WorkoutState = {
   deleteWorkout: (id: string) => void;
   duplicateWorkout: (id: string) => string | null;
   addAthlete: (name: string) => void;
+  /** Aplica a mesma troca a todos os treinos salvos (corrigir nome de atleta, aparelho, tipo...). */
+  mapWorkouts: (fn: (w: Workout) => Workout) => void;
+  /** Troca um atleta/tipo personalizado da lista de opcoes (sem mexer nos treinos). */
+  renameCustomAthlete: (from: string, to: string) => void;
+  renameCustomExtra: (from: string, to: string) => void;
   /** Drops any custom athlete no workout actually references. */
   pruneUnusedAthletes: () => void;
   addExtraType: (name: string) => void;
@@ -126,6 +131,26 @@ export const useWorkoutStore = create<WorkoutState>()(
         const known = (DEFAULT_ATHLETES as readonly string[]).includes(clean);
         if (known || get().customAthletes.includes(clean)) return;
         set({ customAthletes: [...get().customAthletes, clean] });
+      },
+      mapWorkouts: (fn) => {
+        const next = get().workouts.map(fn);
+        if (next.every((w, i) => w === get().workouts[i])) return;
+        set({ workouts: next });
+        markDirty();
+      },
+      renameCustomAthlete: (from, to) => {
+        const clean = to.trim();
+        if (!clean) return;
+        const list = get().customAthletes.filter((a) => a !== from && a !== clean);
+        const known = (DEFAULT_ATHLETES as readonly string[]).includes(clean);
+        set({ customAthletes: known ? list : [...list, clean] });
+      },
+      renameCustomExtra: (from, to) => {
+        const clean = to.trim();
+        if (!clean) return;
+        const list = get().customExtras.filter((a) => a !== from && a !== clean);
+        const known = (EXTRA_BASE_OPTIONS as readonly string[]).includes(clean);
+        set({ customExtras: known ? list : [...list, clean] });
       },
       pruneUnusedAthletes: () => {
         const { workouts, customAthletes } = get();

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Trash2, X } from "lucide-react";
+import { Check, Pencil, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type SuggestionOption = { label: string; count?: number; deletable?: boolean };
@@ -20,6 +20,7 @@ export function SuggestionSheet({
   emptyText,
   toggle,
   onDelete,
+  onEdit,
 }: {
   open: boolean;
   onClose: () => void;
@@ -33,6 +34,8 @@ export function SuggestionSheet({
   toggle?: { label: string; onToggle: () => void };
   /** Mostra uma lixeira em cada item: tira o item da lista de historico (nao apaga nenhum treino). */
   onDelete?: (label: string) => void;
+  /** Mostra um lapis em cada item: corrige o nome em tudo (historico e treinos salvos). */
+  onEdit?: (label: string) => void;
 }) {
   const [query, setQuery] = useState("");
 
@@ -111,12 +114,23 @@ export function SuggestionSheet({
                         onClick={() => onToggle(o.label)}
                         className={cn(
                           "flex min-h-16 min-w-0 items-center gap-2 py-1 pl-6 text-left text-[32px] font-medium leading-tight",
-                          onDelete && o.deletable !== false ? "pr-2" : "pr-6",
+                          (onDelete || onEdit) && o.deletable !== false ? "pr-2" : "pr-6",
                         )}
                       >
                         {on && <Check className="size-6 shrink-0" strokeWidth={3} />}
                         <span className="min-w-0 break-words">{o.label}</span>
                       </button>
+                      {onEdit && o.deletable !== false && (
+                        <button
+                          type="button"
+                          aria-label={`Corrigir o nome de ${o.label}`}
+                          title="Corrigir o nome"
+                          onClick={() => onEdit(o.label)}
+                          className="flex w-12 shrink-0 items-center justify-center text-faint opacity-90 active:text-accent"
+                        >
+                          <Pencil className="size-6" />
+                        </button>
+                      )}
                       {onDelete && o.deletable !== false && (
                         <button
                           type="button"

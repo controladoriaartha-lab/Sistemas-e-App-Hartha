@@ -35,6 +35,21 @@ export function rememberNotes(items: string[], foci: Focus[]) {
   }
 }
 
+/** Corrige o nome de um item da memoria (o rotulo e a chave mudam; os focos ficam). */
+export function renameRememberedNote(from: string, to: string) {
+  const all = readRememberedNotes();
+  const cur = all[from.toLowerCase()];
+  delete all[from.toLowerCase()];
+  const key = to.toLowerCase();
+  const merged = all[key];
+  all[key] = { label: to, foci: [...new Set([...(merged?.foci ?? []), ...(cur?.foci ?? [])])] };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {
+    // sem espaco: a lista segue sendo montada a partir dos treinos salvos
+  }
+}
+
 // ---- cardio: tipos ja usados (bike, caminhada...) para escolher sem digitar ----
 
 const CARDIO_KEY = "forja-cardio-history-v1";
@@ -63,6 +78,17 @@ export function rememberCardio(kinds: string[]) {
   }
   try {
     localStorage.setItem(CARDIO_KEY, JSON.stringify(all));
+  } catch {
+    // sem espaco: a lista segue sendo montada a partir dos treinos salvos
+  }
+}
+
+/** Corrige o nome de um tipo de cardio na memoria. */
+export function renameRememberedCardio(from: string, to: string) {
+  const next = readRememberedCardio().filter((k) => k.toLowerCase() !== from.toLowerCase());
+  if (!next.some((k) => k.toLowerCase() === to.toLowerCase())) next.push(to);
+  try {
+    localStorage.setItem(CARDIO_KEY, JSON.stringify(next));
   } catch {
     // sem espaco: a lista segue sendo montada a partir dos treinos salvos
   }

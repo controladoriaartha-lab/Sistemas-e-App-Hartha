@@ -53,6 +53,10 @@
   --nav-bg: linear-gradient(180deg, rgba(40, 33, 28, 0.96) 0%, rgba(17, 14, 12, 0.98) 100%);
   --nav-shadow: 0 18px 34px rgba(0, 0, 0, 0.65), 0 5px 0 #050404, inset 0 1px 0 rgba(255, 255, 255, 0.14);
   --halo: rgb(var(--acc-glow, 240 151 95) / 0.55);
+  /* Botao integral: faixa do nome (mais escura) e faixa do valor (mais clara), mesma paleta. */
+  --fuse-label-bg: color-mix(in oklab, var(--acc-3, #a9481a) 20%, #100d0b);
+  --fuse-label-fg: #d8cdbf;
+  --fuse-body-bg: color-mix(in oklab, var(--acc-3, #a9481a) 9%, #2f2923);
 }
 
 /*
@@ -98,6 +102,9 @@
   --nav-bg: linear-gradient(180deg, #ffffff 0%, #efe8da 100%);
   --nav-shadow: 0 16px 28px rgba(80, 56, 28, 0.28), 0 5px 0 #cbbfa9, inset 0 1px 0 #fff;
   --halo: rgb(var(--acc-glow, 184 81 30) / 0.35);
+  --fuse-label-bg: color-mix(in oklab, var(--acc-3, #a9481a) 22%, #d8cbb5);
+  --fuse-label-fg: #3f362c;
+  --fuse-body-bg: #fffaf0;
 }
 
 @layer base {
@@ -229,6 +236,41 @@
     border-radius: 1rem;
     background: var(--block-bg);
     box-shadow: var(--block-shadow);
+  }
+
+  /* Botao integral: nome numa faixa mais escura em cima, numero/valor numa faixa mais clara embaixo, tudo uma caixa so. */
+  .fuse {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 0.9rem;
+    box-shadow: var(--item-shadow);
+    transition: box-shadow 150ms ease;
+  }
+  .fuse:focus-within {
+    box-shadow: var(--item-shadow), 0 0 0 1.5px var(--color-ring);
+  }
+  .fuse-label {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0.3rem 0.75rem 0.34rem;
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--fuse-label-fg);
+    background: var(--fuse-label-bg);
+  }
+  .fuse[data-size="lg"] .fuse-label {
+    font-family: var(--font-display);
+    font-size: 27px;
+    font-weight: 500;
+    line-height: 1.15;
+  }
+  .fuse-body {
+    background: var(--fuse-body-bg);
   }
 
   .badge-3d {

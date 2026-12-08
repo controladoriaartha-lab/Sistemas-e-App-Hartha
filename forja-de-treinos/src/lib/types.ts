@@ -5,12 +5,16 @@ export type CoreSet = {
   exercise: string;
   sets: number;
   reps: number;
+  /** Peso usado, em kg (opcional). */
+  weight?: number;
   athlete?: string;
 };
 
 export type CardioSet = {
   kind: string;
   minutes: number;
+  /** Peso/carga usada, em kg (opcional): em alguns cardios a carga influencia. */
+  weight?: number;
   athlete?: string;
 };
 

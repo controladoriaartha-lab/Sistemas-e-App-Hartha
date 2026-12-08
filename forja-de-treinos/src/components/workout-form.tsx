@@ -32,6 +32,8 @@ import { formatDuration } from "@/lib/format";
 import { formatExtras, parseExtras, type ExtraItem } from "@/lib/extras";
 import type { NovoSnapshot, NovoTimers } from "@/lib/novo-draft";
 import { SuggestionSheet } from "@/components/suggestion-sheet";
+import { EditSheet, type EditField } from "@/components/edit-sheet";
+import { renameAthleteIn, renameCardioIn, renameExtraIn } from "@/lib/rename";
 import { hideHistory, unhideHistory, useHiddenHistory } from "@/lib/history-hidden";
 import { addMachines, getLoad, pruneLoads, removeLoad, renameLoad, setLoad } from "@/lib/machine-loads";
 import {
@@ -40,8 +42,18 @@ import {
   readRememberedNotes,
   rememberCardio,
   rememberNotes,
+  renameRememberedCardio,
+  renameRememberedNote,
 } from "@/lib/note-history";
 import { useWorkoutStore } from "@/store/workouts";
+
+type Editor =
+  | { kind: "machine"; name: string }
+  | { kind: "extra"; name: string }
+  | { kind: "core"; index: number }
+  | { kind: "cardio"; index: number }
+  | { kind: "note"; name: string }
+  | { kind: "cardiokind"; name: string };
 
 const NOTE_LABEL_RE = /^aparelhos?\s*:\s*/i;
 
@@ -105,6 +117,20 @@ function joinNotes(items: string[]): string {
     if (i === 0) return item;
     return acc.endsWith(":") ? `${acc} ${item}` : `${acc}, ${item}`;
   }, "");
+}
+
+/** Troca o nome de um aparelho/nota em um treino salvo (texto das notas e cargas). */
+function renameNoteIn(w: Workout, from: string, to: string): Workout {
+  const key = from.toLowerCase();
+  const hasLoad = (w.machineLoads ?? []).some((m) => m.name.trim().toLowerCase() === key);
+  const items = noteLines(w.notes, [...DEFAULT_ATHLETES, ...w.athletes]);
+  const hasNote = items.some((i) => i === key);
+  if (!hasLoad && !hasNote) return w;
+  return {
+    ...w,
+    machineLoads: hasLoad ? removeDuplicateMachines(renameLoad(w.machineLoads, from, to)) : w.machineLoads,
+    notes: hasNote ? joinNotes(items.map((i) => (i === key ? to : i))) : w.notes,
+  };
 }
 
 /** Timer de treino esquecido ligado para sozinho depois disso. */
@@ -186,10 +212,12 @@ const NumberField = forwardRef<
     className?: string;
     /** Versao mais estreita (3 campos na mesma linha, como em "Outros treinos"). */
     dense?: boolean;
+    /** Sem caixa propria: vive dentro de um botao integral (Fuse). */
+    bare?: boolean;
     "aria-label"?: string;
   }
 >(function NumberField(
-  { value, onChange, min = 0, max = 999, step = 1, placeholder = "0", className, dense, ...rest },
+  { value, onChange, min = 0, max = 999, step = 1, placeholder = "0", className, dense, bare, ...rest },
   ref,
 ) {
   return (
@@ -205,6 +233,7 @@ const NumberField = forwardRef<
         className={cn(
           "[-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
           dense ? "h-16 pl-2 pr-[2.25rem] text-[21px]" : "h-16 pr-[3.75rem]",
+          bare && "!rounded-none !bg-transparent !shadow-none",
         )}
         {...rest}
       />
@@ -250,6 +279,7 @@ function DecimalField({
   step = 1,
   suffix = "kg",
   compact,
+  bare,
   className,
   ...rest
 }: {
@@ -258,8 +288,10 @@ function DecimalField({
   max?: number;
   step?: number;
   suffix?: string;
-  /** Linha mais baixa (peso por aparelho). */
+  /** Linha mais baixa. */
   compact?: boolean;
+  /** Sem caixa propria: vive dentro de um botao integral (Fuse). */
+  bare?: boolean;
   className?: string;
   "aria-label"?: string;
 }) {
@@ -292,7 +324,11 @@ function DecimalField({
           setText(t);
           onChange(parse(t));
         }}
-        className={cn("pl-3 pr-[4.2rem]", compact ? "h-12 text-[20px]" : "h-16 text-[22px]")}
+        className={cn(
+          "pl-3 pr-[4.2rem]",
+          compact ? "h-12 text-[20px]" : "h-16 text-[22px]",
+          bare && "!rounded-none !bg-transparent !shadow-none",
+        )}
         {...rest}
       />
       <span className="pointer-events-none absolute inset-y-0 right-[2.4rem] flex items-center text-[17px] text-faint">
@@ -388,7 +424,7 @@ export function WorkoutForm({
   // Historico de "Aparelhos e notas": tudo o que ja foi escrito (treinos salvos e
   // memoria gravada ao salvar), em ordem alfabetica; por padrao so o dos focos
   // do treino atual (ex.: pernas), com "Ver todos" para o resto.
-  const [remembered] = useState(readRememberedNotes);
+  const [remembered, setRemembered] = useState(readRememberedNotes);
   const focusKey = foci.join("+");
   const hiddenNotes = useHiddenHistory("notes");
   const hiddenCardio = useHiddenHistory("cardio");
@@ -418,7 +454,7 @@ export function WorkoutForm({
   }, [allWorkouts, noteAthletes, remembered, focusKey, notesAll, hiddenNotes]);
 
   // Historico de cardio: os tipos de sempre + tudo o que ja foi digitado, em ordem alfabetica.
-  const [rememberedCardio] = useState(readRememberedCardio);
+  const [rememberedCardio, setRememberedCardio] = useState(readRememberedCardio);
   const [cardioPick, setCardioPick] = useState<number | null>(null);
   const cardioOptions = useMemo(() => {
     const seen = new Map<string, string>();
@@ -435,10 +471,16 @@ export function WorkoutForm({
       .map((label) => ({ label }));
   }, [allWorkouts, rememberedCardio, hiddenCardio]);
 
+  // Atletas que foram renomeados aqui: o nome antigo sai da lista de escolha.
+  const [gone, setGone] = useState<string[]>([]);
   const athleteOptions = useMemo(
-    () => Array.from(new Set([...DEFAULT_ATHLETES, ...customAthletes, ...initial.athletes])),
-    [customAthletes, initial.athletes],
+    () =>
+      Array.from(new Set([...DEFAULT_ATHLETES, ...customAthletes, ...initial.athletes])).filter(
+        (a) => !gone.includes(a),
+      ),
+    [customAthletes, initial.athletes, gone],
   );
+  const [editor, setEditor] = useState<Editor | null>(null);
 
   // Itens de "Outros treinos" ja marcados neste treino, cada um com suas
   // proprias series/repeticoes — guardados no mesmo campo de texto livre
@@ -557,12 +599,138 @@ export function WorkoutForm({
     patch({ machineLoads: removeLoad(draft.machineLoads, name) });
   }
 
-  function editMachine(name: string) {
-    const next = window.prompt("Corrigir o nome do aparelho", name)?.trim().toLocaleLowerCase("pt-BR");
-    if (!next || next === name.toLowerCase()) return;
-    patch({
-      machineLoads: removeDuplicateMachines(renameLoad(draft.machineLoads, name, next)),
-    });
+  function renameAthlete(from: string, to: string) {
+    const store = useWorkoutStore.getState();
+    const hits = store.workouts.filter((w) => renameAthleteIn(w, from, to) !== w).length;
+    const everywhere =
+      hits > 0 &&
+      window.confirm(
+        `Trocar "${from}" por "${to}" também em ${hits} treino${hits > 1 ? "s" : ""} já salvo${hits > 1 ? "s" : ""}? (Cancelar troca só neste treino.)`,
+      );
+    setDraft((prev) => renameAthleteIn(prev, from, to));
+    store.renameCustomAthlete(from, to);
+    if (everywhere) store.mapWorkouts((w) => renameAthleteIn(w, from, to));
+    setGone((g) => [...g, from]);
+  }
+
+  /** Confirma a troca em todos os treinos salvos que mudariam; false se o usuario desistiu. */
+  function confirmEverywhere(fn: (w: Workout) => Workout, what: string): boolean {
+    const hits = useWorkoutStore.getState().workouts.filter((w) => fn(w) !== w).length;
+    if (hits === 0) return true;
+    return window.confirm(`Trocar ${what} em ${hits} treino${hits > 1 ? "s" : ""} já salvo${hits > 1 ? "s" : ""}?`);
+  }
+
+  function editorFields(): EditField[] {
+    if (!editor) return [];
+    switch (editor.kind) {
+      case "machine":
+        return [
+          { key: "name", label: "Aparelho", value: editor.name },
+          ...draft.athletes.map((a, i) => ({ key: `a${i}`, label: `Atleta ${i + 1}`, value: a })),
+        ];
+      case "extra":
+        return [{ key: "name", label: "Tipo de treino", value: editor.name }];
+      case "core":
+        return [{ key: "name", label: "Exercício", value: draft.core[editor.index]?.exercise ?? "" }];
+      case "cardio":
+        return [{ key: "name", label: "Tipo de cardio", value: draft.cardio[editor.index]?.kind ?? "" }];
+      case "note":
+        return [{ key: "name", label: "Aparelho ou nota", value: editor.name }];
+      case "cardiokind":
+        return [{ key: "name", label: "Tipo de cardio", value: editor.name }];
+    }
+  }
+
+  function editorTitle(): string {
+    if (!editor) return "";
+    switch (editor.kind) {
+      case "machine":
+        return "Editar aparelho e atletas";
+      case "extra":
+        return "Corrigir tipo de treino";
+      case "core":
+        return "Editar core";
+      case "cardio":
+      case "cardiokind":
+        return "Editar cardio";
+      case "note":
+        return "Corrigir aparelho ou nota";
+    }
+  }
+
+  function editorHint(): string | undefined {
+    if (!editor) return undefined;
+    switch (editor.kind) {
+      case "machine":
+        return "O aparelho vale só neste treino; o nome do atleta vale no treino todo.";
+      case "extra":
+      case "note":
+      case "cardiokind":
+        return "A correção vale no histórico e nos treinos já salvos.";
+      default:
+        return undefined;
+    }
+  }
+
+  function saveEditor(values: Record<string, string>) {
+    if (!editor) return;
+    const clean = (v: string | undefined) => (v ?? "").trim();
+    const name = clean(values.name);
+    if (editor.kind === "machine") {
+      const next = name.toLocaleLowerCase("pt-BR");
+      const from = editor.name;
+      if (next && next !== from.toLowerCase()) {
+        setDraft((prev) => ({
+          ...prev,
+          machineLoads: removeDuplicateMachines(renameLoad(prev.machineLoads, from, next)),
+        }));
+      }
+      draft.athletes.forEach((old, i) => {
+        const to = clean(values[`a${i}`]);
+        if (to && to !== old) renameAthlete(old, to);
+      });
+    } else if (editor.kind === "extra") {
+      const from = editor.name;
+      if (name && name.toLowerCase() !== from.toLowerCase()) {
+        const fn = (w: Workout) => renameExtraIn(w, from, name);
+        const store = useWorkoutStore.getState();
+        if (!confirmEverywhere(fn, `"${from}" por "${name}"`)) return;
+        setDraft((prev) => fn(prev));
+        store.renameCustomExtra(from, name);
+        store.mapWorkouts(fn);
+      }
+    } else if (editor.kind === "core") {
+      const i = editor.index;
+      if (name) setDraft((prev) => ({ ...prev, core: prev.core.map((r, k) => (k === i ? { ...r, exercise: name } : r)) }));
+    } else if (editor.kind === "cardio") {
+      const i = editor.index;
+      if (name) setDraft((prev) => ({ ...prev, cardio: prev.cardio.map((r, k) => (k === i ? { ...r, kind: name } : r)) }));
+    } else if (editor.kind === "note") {
+      const from = editor.name;
+      const to = name.toLocaleLowerCase("pt-BR");
+      if (to && to !== from.toLowerCase()) {
+        const fn = (w: Workout) => renameNoteIn(w, from, to);
+        if (!confirmEverywhere(fn, `"${from}" por "${to}"`)) return;
+        renameRememberedNote(from, to);
+        setRemembered(readRememberedNotes());
+        setDraft((prev) => ({
+          ...prev,
+          machineLoads: removeDuplicateMachines(renameLoad(prev.machineLoads, from, to)),
+        }));
+        useWorkoutStore.getState().mapWorkouts(fn);
+      }
+    } else if (editor.kind === "cardiokind") {
+      const from = editor.name;
+      if (name && name.toLowerCase() !== from.toLowerCase()) {
+        const fn = (w: Workout) => renameCardioIn(w, from, name);
+        if (!confirmEverywhere(fn, `"${from}" por "${name}"`)) return;
+        renameRememberedCardio(from, name);
+        setRememberedCardio(readRememberedCardio());
+        setDraft((prev) => fn(prev));
+        useWorkoutStore.getState().mapWorkouts(fn);
+      }
+    }
+    setEditor(null);
   }
 
   function toggleNote(label: string) {
@@ -1075,19 +1243,22 @@ export function WorkoutForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-5 gap-y-4">
-        <Field label="Duração (min)">
-          <NumberField
-            ref={durationRef}
-            min={0}
-            max={300}
-            step={5}
-            value={draft.durationMin}
-            onChange={(v) => {
-              setDurationError("");
-              patch({ durationMin: v });
-            }}
-          />
+      <div className="grid grid-cols-2 gap-x-4 gap-y-4">
+        <div>
+          <Fuse label="Duração (min)">
+            <NumberField
+              bare
+              ref={durationRef}
+              min={0}
+              max={300}
+              step={5}
+              value={draft.durationMin}
+              onChange={(v) => {
+                setDurationError("");
+                patch({ durationMin: v });
+              }}
+            />
+          </Fuse>
           {draft.durationMin > 0 ? (
             <p className="mt-1 text-[24px] tabular-nums text-faint">
               {formatDuration(draft.durationMin)}
@@ -1097,21 +1268,16 @@ export function WorkoutForm({
               Vale o tempo do cardio: {formatDuration(cardioTotal)}
             </p>
           ) : null}
-        </Field>
-        <Field label="Aparelhos">
-          <NumberField
-            min={0}
-            max={20}
-            value={draft.machines}
-            onChange={(v) => patch({ machines: v })}
-          />
-        </Field>
-        <Field label="Séries">
-          <NumberField min={0} max={10} value={draft.sets} onChange={(v) => patch({ sets: v })} />
-        </Field>
-        <Field label="Repetições">
-          <NumberField min={0} max={50} value={draft.reps} onChange={(v) => patch({ reps: v })} />
-        </Field>
+        </div>
+        <Fuse label="Aparelhos" className="self-start">
+          <NumberField bare min={0} max={20} value={draft.machines} onChange={(v) => patch({ machines: v })} />
+        </Fuse>
+        <Fuse label="Séries">
+          <NumberField bare min={0} max={10} value={draft.sets} onChange={(v) => patch({ sets: v })} />
+        </Fuse>
+        <Fuse label="Repetições">
+          <NumberField bare min={0} max={50} value={draft.reps} onChange={(v) => patch({ reps: v })} />
+        </Fuse>
       </div>
 
       {durationError && (
@@ -1157,17 +1323,12 @@ export function WorkoutForm({
               return (
                 <div key={name} className="stat-tile space-y-2 p-3">
                   <p className="break-words font-display text-[26px] leading-tight text-foreground">{name}</p>
-                  <div className="flex items-end gap-2.5">
-                    <div className={cn("grid min-w-0 flex-1 gap-2", names.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+                  <div className="flex items-stretch gap-2.5">
+                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-2">
                       {names.map((athlete) => (
-                        <div key={athlete} className="min-w-0">
-                          {draft.athletes.length > 0 && (
-                            <p className="mb-0.5 truncate pl-1 font-display text-[24px] leading-tight text-foreground">
-                              {athlete}
-                            </p>
-                          )}
+                        <Fuse key={athlete} large label={draft.athletes.length > 0 ? athlete : "Peso"}>
                           <DecimalField
-                            compact
+                            bare
                             value={getLoad(draft.machineLoads, name, athlete)}
                             max={500}
                             step={2.5}
@@ -1176,19 +1337,19 @@ export function WorkoutForm({
                               patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })
                             }
                           />
-                        </div>
+                        </Fuse>
                       ))}
                     </div>
-                    {/* lapis e lixeira: mesma coluna e mesmo tamanho dos botoes verde e vermelho */}
-                    <div className="flex h-12 w-[1.9rem] shrink-0 flex-col gap-0.5">
+                    {/* editar (aparelho e atletas) e excluir */}
+                    <div className="flex w-12 shrink-0 flex-col gap-1.5">
                       <button
                         type="button"
-                        onClick={() => editMachine(name)}
+                        onClick={() => setEditor({ kind: "machine", name })}
                         aria-label={`Editar ${name}`}
-                        title="Editar"
-                        className="btn-3d flex flex-1 items-center justify-center !rounded"
+                        title="Editar aparelho e atletas"
+                        className="btn-3d flex flex-1 items-center justify-center"
                       >
-                        <Pencil className="size-4" />
+                        <Pencil className="size-5" />
                       </button>
                       <button
                         type="button"
@@ -1196,9 +1357,9 @@ export function WorkoutForm({
                         onClick={() => removeMachine(name)}
                         aria-label={`Excluir ${name}`}
                         title="Excluir"
-                        className="btn-3d flex flex-1 items-center justify-center !rounded"
+                        className="btn-3d flex flex-1 items-center justify-center"
                       >
-                        <Trash2 className="size-4" />
+                        <Trash2 className="size-5" />
                       </button>
                     </div>
                   </div>
@@ -1231,6 +1392,7 @@ export function WorkoutForm({
             return;
           void hideHistory("notes", label);
         }}
+        onEdit={(label) => setEditor({ kind: "note", name: label })}
         isSelected={(n) => machines.some((m) => m.toLowerCase() === n.toLowerCase())}
         onToggle={toggleNote}
         emptyText="Nada guardado ainda. O que você escrever e salvar aparece aqui da próxima vez."
@@ -1269,72 +1431,85 @@ export function WorkoutForm({
             {extraGroups.map((rows) => {
               const name = rows[0].item.name;
               const split = rows.length > 1;
+              const isBase = (EXTRA_BASE_OPTIONS as readonly string[]).some((b) => b.toLowerCase() === name.toLowerCase());
               return (
-                <div key={name}>
-                  <p className="text-[24px] text-faint">{name}</p>
-                  <div className="mt-1 grid grid-cols-[1fr_1fr_1.75fr] gap-1.5 pr-[3.25rem] text-[17px] text-faint">
-                    <span className="pl-1">Séries</span>
-                    <span className="pl-1">Repet.</span>
-                    <span className="pl-1">Peso</span>
+                <div key={name} className="stat-tile space-y-3 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 break-words font-display text-[26px] leading-tight text-foreground">{name}</p>
+                    {!isBase && (
+                      <button
+                        type="button"
+                        onClick={() => setEditor({ kind: "extra", name })}
+                        aria-label={`Corrigir o nome de ${name}`}
+                        title="Corrigir o nome"
+                        className="btn-3d flex size-11 shrink-0 items-center justify-center"
+                      >
+                        <Pencil className="size-5" />
+                      </button>
+                    )}
                   </div>
-                  <div className="mt-1 space-y-3">
+                  <div className="space-y-3">
                     {rows.map(({ item, index }, i) => (
-                      <div key={index}>
-                        <div className="flex items-start gap-2">
-                          <div className="grid flex-1 grid-cols-[1fr_1fr_1.75fr] gap-1.5">
+                      <div key={index} className="space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <Fuse label="Séries">
                             <NumberField
-                              dense
+                              bare
                               min={0}
                               max={10}
                               value={item.sets}
                               aria-label={`Séries de ${name}${split ? ` ${i + 1}` : ""}`}
                               onChange={(v) => updateExtraAt(index, { sets: v })}
                             />
+                          </Fuse>
+                          <Fuse label="Repetições">
                             <NumberField
-                              dense
+                              bare
                               min={0}
                               max={50}
                               value={item.reps}
                               aria-label={`Repetições de ${name}${split ? ` ${i + 1}` : ""}`}
                               onChange={(v) => updateExtraAt(index, { reps: v })}
                             />
+                          </Fuse>
+                          <Fuse label="Peso">
                             <DecimalField
+                              bare
                               value={item.weight ?? 0}
                               max={500}
+                              step={2.5}
                               aria-label={`Peso em kg de ${name}${split ? ` ${i + 1}` : ""}`}
                               onChange={(v) => updateExtraAt(index, { weight: v > 0 ? v : undefined })}
                             />
-                          </div>
-                          <Button
+                          </Fuse>
+                          <button
                             type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="h-14 shrink-0"
-                            aria-label={`Remover ${name}${item.athlete ? ` de ${item.athlete}` : ""}`}
+                            data-danger="true"
                             onClick={() => removeExtraAt(index)}
+                            aria-label={`Remover ${name}${item.athlete ? ` de ${item.athlete}` : ""}`}
+                            className="btn-3d flex items-center justify-center gap-2 text-[22px]"
                           >
-                            <Trash2 />
-                          </Button>
+                            <Trash2 className="size-6" />
+                            Remover
+                          </button>
                         </div>
                         {draft.athletes.length > 1 && (
-                          <div className="mt-1.5">
-                            <Segmented
-                              value={item.athlete ?? "todos"}
-                              onChange={(athlete: string) =>
-                                updateExtraAt(index, {
-                                  athlete: athlete === "todos" ? undefined : athlete,
-                                })
-                              }
-                              options={
-                                split
-                                  ? draft.athletes.map((a) => ({ value: a, label: a }))
-                                  : [
-                                      { value: "todos", label: "Ambos" },
-                                      ...draft.athletes.map((a) => ({ value: a, label: a })),
-                                    ]
-                              }
-                            />
-                          </div>
+                          <Segmented
+                            value={item.athlete ?? "todos"}
+                            onChange={(athlete: string) =>
+                              updateExtraAt(index, {
+                                athlete: athlete === "todos" ? undefined : athlete,
+                              })
+                            }
+                            options={
+                              split
+                                ? draft.athletes.map((a) => ({ value: a, label: a }))
+                                : [
+                                    { value: "todos", label: "Ambos" },
+                                    ...draft.athletes.map((a) => ({ value: a, label: a })),
+                                  ]
+                            }
+                          />
                         )}
                       </div>
                     ))}
@@ -1343,7 +1518,7 @@ export function WorkoutForm({
                     <button
                       type="button"
                       onClick={() => addExtraAthleteRow(name)}
-                      className="mt-2 inline-flex min-h-11 items-center gap-1 rounded-full border border-dashed border-border px-4 text-[21px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-full border border-dashed border-border px-4 text-[21px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
                     >
                       <Plus className="size-5" />
                       Atleta
@@ -1377,62 +1552,72 @@ export function WorkoutForm({
         {draft.core.length === 0 ? (
           <p className="text-[24px] text-faint">Nenhum exercício de core.</p>
         ) : (
-          <div className="space-y-2">
-            {draft.core.map((row, index) => (
-              <div key={index} className="grid grid-cols-12 gap-2">
-                <Input
-                  className="col-span-12"
-                  value={row.exercise}
-                  onChange={(e) => {
-                    const next = [...draft.core];
-                    next[index] = { ...row, exercise: e.target.value };
-                    patch({ core: next });
-                  }}
-                />
-                <NumberField
-                  className="col-span-5"
-                  min={0}
-                  max={20}
-                  value={row.sets}
-                  onChange={(v) => {
-                    const next = [...draft.core];
-                    next[index] = { ...row, sets: v };
-                    patch({ core: next });
-                  }}
-                />
-                <NumberField
-                  className="col-span-5"
-                  min={0}
-                  max={100}
-                  value={row.reps}
-                  onChange={(v) => {
-                    const next = [...draft.core];
-                    next[index] = { ...row, reps: v };
-                    patch({ core: next });
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="col-span-2 h-14"
-                  aria-label="Remover core"
-                  onClick={() => patch({ core: draft.core.filter((_, i) => i !== index) })}
-                >
-                  <Trash2 />
-                </Button>
-                <Input
-                  className="col-span-12"
-                  placeholder="Atleta (opcional)"
-                  value={row.athlete ?? ""}
-                  onChange={(e) => {
-                    const next = [...draft.core];
-                    next[index] = { ...row, athlete: e.target.value || undefined };
-                    patch({ core: next });
-                  }}
-                />
-              </div>
-            ))}
+          <div className="space-y-3">
+            {draft.core.map((row, index) => {
+              const setRow = (change: Partial<(typeof draft.core)[number]>) => {
+                const next = [...draft.core];
+                next[index] = { ...row, ...change };
+                patch({ core: next });
+              };
+              return (
+                <div key={index} className="stat-tile space-y-2 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 break-words font-display text-[26px] leading-tight text-foreground">
+                      {row.exercise || "Sem nome"}
+                    </p>
+                    <div className="flex shrink-0 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditor({ kind: "core", index })}
+                        aria-label={`Editar ${row.exercise || "core"}`}
+                        title="Editar"
+                        className="btn-3d flex size-11 items-center justify-center"
+                      >
+                        <Pencil className="size-5" />
+                      </button>
+                      <button
+                        type="button"
+                        data-danger="true"
+                        onClick={() => patch({ core: draft.core.filter((_, i) => i !== index) })}
+                        aria-label="Remover core"
+                        title="Excluir"
+                        className="btn-3d flex size-11 items-center justify-center"
+                      >
+                        <Trash2 className="size-5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Fuse label="Séries">
+                      <NumberField bare min={0} max={20} value={row.sets} onChange={(v) => setRow({ sets: v })} />
+                    </Fuse>
+                    <Fuse label="Repetições">
+                      <NumberField bare min={0} max={100} value={row.reps} onChange={(v) => setRow({ reps: v })} />
+                    </Fuse>
+                    <Fuse label="Peso">
+                      <DecimalField
+                        bare
+                        value={row.weight ?? 0}
+                        max={500}
+                        step={2.5}
+                        aria-label={`Peso em kg de ${row.exercise || "core"}`}
+                        onChange={(v) => setRow({ weight: v > 0 ? v : undefined })}
+                      />
+                    </Fuse>
+                  </div>
+                  {draft.athletes.length > 1 && (
+                    <Segmented
+                      value={row.athlete ?? "todos"}
+                      onChange={(athlete: string) => setRow({ athlete: athlete === "todos" ? undefined : athlete })}
+                      options={[
+                        { value: "todos", label: "Ambos" },
+                        ...draft.athletes.map((a) => ({ value: a, label: a })),
+                      ]}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
@@ -1454,64 +1639,78 @@ export function WorkoutForm({
         {draft.cardio.length === 0 ? (
           <p className="text-[24px] text-faint">Nenhum cardio.</p>
         ) : (
-          <div className="space-y-2">
-            {draft.cardio.map((row, index) => (
-              <div key={index} className="grid grid-cols-12 gap-2">
-                <div className="relative col-span-5">
-                  <Input
-                    className="pr-12"
-                    value={row.kind}
-                    placeholder="Ex.: Bike"
-                    onChange={(e) => {
-                      const next = [...draft.cardio];
-                      next[index] = { ...row, kind: e.target.value };
-                      patch({ cardio: next });
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setCardioPick(index)}
-                    aria-label="Histórico de cardio"
-                    title="Histórico de cardio"
-                    className="absolute inset-y-1.5 right-1.5 flex w-9 items-center justify-center rounded-lg bg-surface text-accent active:brightness-90"
-                  >
-                    <History className="size-5" />
-                  </button>
+          <div className="space-y-3">
+            {draft.cardio.map((row, index) => {
+              const setRow = (change: Partial<(typeof draft.cardio)[number]>) => {
+                const next = [...draft.cardio];
+                next[index] = { ...row, ...change };
+                patch({ cardio: next });
+              };
+              return (
+                <div key={index} className="stat-tile space-y-2 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 break-words font-display text-[26px] leading-tight text-foreground">
+                      {row.kind || "Sem nome"}
+                    </p>
+                    <div className="flex shrink-0 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCardioPick(index)}
+                        aria-label="Histórico de cardio"
+                        title="Histórico de cardio"
+                        className="btn-3d flex size-11 items-center justify-center text-accent"
+                      >
+                        <History className="size-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditor({ kind: "cardio", index })}
+                        aria-label={`Editar ${row.kind || "cardio"}`}
+                        title="Editar"
+                        className="btn-3d flex size-11 items-center justify-center"
+                      >
+                        <Pencil className="size-5" />
+                      </button>
+                      <button
+                        type="button"
+                        data-danger="true"
+                        onClick={() => patch({ cardio: draft.cardio.filter((_, i) => i !== index) })}
+                        aria-label="Remover cardio"
+                        title="Excluir"
+                        className="btn-3d flex size-11 items-center justify-center"
+                      >
+                        <Trash2 className="size-5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Fuse label="Tempo (min)">
+                      <NumberField bare min={0} max={300} step={5} value={row.minutes} onChange={(v) => setRow({ minutes: v })} />
+                    </Fuse>
+                    <Fuse label="Peso">
+                      <DecimalField
+                        bare
+                        value={row.weight ?? 0}
+                        max={500}
+                        step={1}
+                        aria-label={`Peso em kg de ${row.kind || "cardio"}`}
+                        onChange={(v) => setRow({ weight: v > 0 ? v : undefined })}
+                      />
+                    </Fuse>
+                  </div>
+                  {draft.athletes.length > 1 && (
+                    <Segmented
+                      value={row.athlete ?? "todos"}
+                      onChange={(athlete: string) => setRow({ athlete: athlete === "todos" ? undefined : athlete })}
+                      options={[
+                        { value: "todos", label: "Ambos" },
+                        ...draft.athletes.map((a) => ({ value: a, label: a })),
+                      ]}
+                    />
+                  )}
                 </div>
-                <NumberField
-                  className="col-span-5"
-                  min={0}
-                  max={300}
-                  step={5}
-                  value={row.minutes}
-                  onChange={(v) => {
-                    const next = [...draft.cardio];
-                    next[index] = { ...row, minutes: v };
-                    patch({ cardio: next });
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="col-span-2 h-14"
-                  aria-label="Remover cardio"
-                  onClick={() => patch({ cardio: draft.cardio.filter((_, i) => i !== index) })}
-                >
-                  <Trash2 />
-                </Button>
-                <Input
-                  className="col-span-12"
-                  placeholder="Atleta (opcional)"
-                  value={row.athlete ?? ""}
-                  onChange={(e) => {
-                    const next = [...draft.cardio];
-                    next[index] = { ...row, athlete: e.target.value || undefined };
-                    patch({ cardio: next });
-                  }}
-                />
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
         <SuggestionSheet
@@ -1529,6 +1728,7 @@ export function WorkoutForm({
               return;
             void hideHistory("cardio", label);
           }}
+          onEdit={(label) => setEditor({ kind: "cardiokind", name: label })}
           isSelected={(k) =>
             cardioPick !== null && (draft.cardio[cardioPick]?.kind ?? "").trim().toLowerCase() === k.toLowerCase()
           }
@@ -1542,6 +1742,15 @@ export function WorkoutForm({
           emptyText="Nenhum tipo de cardio ainda. O que você digitar e salvar aparece aqui."
         />
       </section>
+
+      <EditSheet
+        open={editor !== null}
+        title={editorTitle()}
+        hint={editorHint()}
+        fields={editorFields()}
+        onSave={saveEditor}
+        onClose={() => setEditor(null)}
+      />
 
       <div className="sticky bottom-0 -mx-5 mt-2 flex gap-2 border-t border-border bg-background/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md">
         <Button
@@ -1557,6 +1766,30 @@ export function WorkoutForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Botao integral: uma caixa so, com o nome numa faixa mais escura em cima e o
+ * campo (numero, peso...) numa faixa mais clara embaixo, na mesma paleta.
+ */
+function Fuse({
+  label,
+  children,
+  className,
+  large,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+  /** Nome maior (nome do atleta nos cartoes de peso). */
+  large?: boolean;
+}) {
+  return (
+    <div className={cn("fuse", className)} data-size={large ? "lg" : undefined}>
+      <span className="fuse-label">{label}</span>
+      <div className="fuse-body">{children}</div>
+    </div>
   );
 }
 

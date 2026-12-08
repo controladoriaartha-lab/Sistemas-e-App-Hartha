@@ -1026,15 +1026,17 @@ export function WorkoutForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <Fuse label="Data">
+      {/* Data: caixa fina, o nome e a data na mesma linha */}
+      <label className="stat-tile flex items-center gap-3 px-4">
+        <span className="text-[18px] font-medium text-faint">Data</span>
         <Input
           type="date"
           required
           value={draft.date}
           onChange={(e) => patch({ date: e.target.value })}
-          className="h-14 !rounded-none !bg-transparent !shadow-none"
+          className="h-12 flex-1 !rounded-none !bg-transparent px-0 !shadow-none"
         />
-      </Fuse>
+      </label>
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-3">
@@ -1112,7 +1114,7 @@ export function WorkoutForm({
                 type="button"
                 data-on={on}
                 onClick={() => toggleAthlete(name)}
-                className="seg-item min-h-[52px] flex-1 px-5 font-display text-[26px] font-medium"
+                className="seg-item min-h-[42px] flex-1 px-4 font-display text-[21px] font-medium"
               >
                 {name}
               </button>
@@ -1121,9 +1123,9 @@ export function WorkoutForm({
           <button
             type="button"
             onClick={handleNewAthlete}
-            className="seg-item inline-flex min-h-[52px] flex-1 items-center justify-center gap-1 px-5 font-display text-[26px] font-medium"
+            className="seg-item inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 px-4 font-display text-[21px] font-medium"
           >
-            <Plus className="size-6" />
+            <Plus className="size-5" />
             Novo
           </button>
         </div>
@@ -1827,7 +1829,7 @@ function Segmented<T extends string>({
             onClick={() => onChange(opt.value)}
             className={cn(
               "seg-item font-medium disabled:opacity-35",
-              large ? "min-h-[56px] font-display text-[28px]" : "min-h-[42px] text-[24px]",
+              large ? "min-h-[45px] font-display text-[20px]" : "min-h-[42px] text-[24px]",
             )}
           >
             {opt.label}

@@ -45,8 +45,8 @@ function NewWorkoutPage() {
           <ArrowLeft />
         </Button>
         <div>
-          <p className="text-2xs font-medium uppercase tracking-widest text-accent">Novo</p>
-          <h1 className="font-display text-2xl font-medium tracking-tight">Inserir treino</h1>
+          <p className="font-display text-[28px] font-medium leading-tight text-accent">Novo</p>
+          <h1 className="font-display text-[28px] font-medium leading-tight tracking-tight">Inserir treino</h1>
         </div>
       </header>
       <WorkoutForm

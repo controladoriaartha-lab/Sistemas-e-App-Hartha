@@ -37,8 +37,8 @@ function EditWorkoutPage() {
           <ArrowLeft />
         </Button>
         <div>
-          <p className="text-2xs font-medium uppercase tracking-widest text-accent">Editar</p>
-          <h1 className="font-display text-2xl font-medium tracking-tight">{displayFocusLabel(workout.focusLabel)}</h1>
+          <p className="font-display text-[28px] font-medium leading-tight text-accent">Editar</p>
+          <h1 className="font-display text-[28px] font-medium leading-tight tracking-tight">{displayFocusLabel(workout.focusLabel)}</h1>
         </div>
       </header>
       <WorkoutForm

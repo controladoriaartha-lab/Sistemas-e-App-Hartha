@@ -64,8 +64,12 @@ const brDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
  * grafico da evolucao e o "+" que abre o painel para registrar mais um atleta
  * ou mais um dia. Tudo vai para a nuvem (tabela body_measurements).
  */
-export function BodyEvolutionSection() {
-  const entries = useBodyEntries();
+export function BodyEvolutionSection({ athlete }: { athlete?: string } = {}) {
+  const allEntries = useBodyEntries();
+  const entries = useMemo(
+    () => (athlete ? allEntries.filter((e) => norm(e.athlete) === norm(athlete)) : allEntries),
+    [allEntries, athlete],
+  );
   const theme = useTheme();
   const c = CHART_COLORS[theme];
   const tip = useStickyTooltip();

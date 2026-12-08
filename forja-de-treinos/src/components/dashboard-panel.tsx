@@ -318,7 +318,7 @@ export function DashboardPanel({
         </ChartBlock>
       )}
 
-      <BodyEvolutionSection />
+      <BodyEvolutionSection athlete={singleAthlete ? workouts[0]?.athletes[0] : undefined} />
 
       {stats.byMuscleGroup.length === 0 ? null : (
         <ChartBlock

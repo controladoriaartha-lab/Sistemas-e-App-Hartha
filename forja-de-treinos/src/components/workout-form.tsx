@@ -1026,14 +1026,15 @@ export function WorkoutForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <Field label="Data">
+      <Fuse label="Data">
         <Input
           type="date"
           required
           value={draft.date}
           onChange={(e) => patch({ date: e.target.value })}
+          className="h-14 !rounded-none !bg-transparent !shadow-none"
         />
-      </Field>
+      </Fuse>
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-3">
@@ -1051,9 +1052,10 @@ export function WorkoutForm({
         </div>
         {foci.map((focus, index) => (
           <div key={index} className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
+            <div className="relative">
+              <div className="min-w-0">
                 <Segmented
+                  large
                   value={focus}
                   onChange={(next: Focus) => changeFocusAt(index, next)}
                   isDisabled={(v) => v !== focus && foci.includes(v)}
@@ -1065,7 +1067,7 @@ export function WorkoutForm({
                   type="button"
                   onClick={() => removeFocusAt(index)}
                   aria-label="Remover foco"
-                  className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+                  className="btn-3d absolute -right-1 -top-3 z-10 flex size-9 items-center justify-center !rounded-full"
                 >
                   <X className="size-5" />
                 </button>
@@ -1090,6 +1092,7 @@ export function WorkoutForm({
 
       <Field label="Intensidade">
         <Segmented
+          large
           value={draft.intensity}
           onChange={(intensity: Intensity) => patch({ intensity })}
           options={(Object.keys(INTENSITY_LABEL) as Intensity[]).map((value) => ({
@@ -1100,18 +1103,16 @@ export function WorkoutForm({
       </Field>
 
       <Field label="Atletas">
-        <div className="flex flex-wrap gap-2">
+        <div className="stat-tile flex flex-wrap gap-1.5 p-1.5">
           {athleteOptions.map((name) => {
             const on = draft.athletes.includes(name);
             return (
               <button
                 key={name}
                 type="button"
+                data-on={on}
                 onClick={() => toggleAthlete(name)}
-                className={cn(
-                  "min-h-[42px] rounded-full px-5 text-[24px] font-medium transition-colors duration-150",
-                  on ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
-                )}
+                className="seg-item min-h-[52px] flex-1 px-5 font-display text-[26px] font-medium"
               >
                 {name}
               </button>
@@ -1120,7 +1121,7 @@ export function WorkoutForm({
           <button
             type="button"
             onClick={handleNewAthlete}
-            className="inline-flex min-h-[42px] items-center gap-1 rounded-full border border-dashed border-border px-5 text-[24px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
+            className="seg-item inline-flex min-h-[52px] flex-1 items-center justify-center gap-1 px-5 font-display text-[26px] font-medium"
           >
             <Plus className="size-6" />
             Novo
@@ -1805,14 +1806,16 @@ function Segmented<T extends string>({
   onChange,
   options,
   isDisabled,
+  large,
 }: {
+  large?: boolean;
   value: T;
   onChange: (value: T) => void;
   options: { value: T; label: string }[];
   isDisabled?: (value: T) => boolean;
 }) {
   return (
-    <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+    <div className="stat-tile grid grid-cols-3 gap-1 p-1.5">
       {options.map((opt) => {
         const on = opt.value === value;
         return (
@@ -1820,10 +1823,11 @@ function Segmented<T extends string>({
             key={opt.value}
             type="button"
             disabled={isDisabled?.(opt.value)}
+            data-on={on}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "min-h-[42px] rounded-md text-[24px] font-medium transition-colors duration-150 disabled:opacity-35",
-              on ? "bg-foreground text-background" : "text-muted-foreground",
+              "seg-item font-medium disabled:opacity-35",
+              large ? "min-h-[56px] font-display text-[28px]" : "min-h-[42px] text-[24px]",
             )}
           >
             {opt.label}

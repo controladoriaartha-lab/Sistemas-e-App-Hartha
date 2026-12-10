@@ -45,6 +45,35 @@ export function addMachines(list: MachineLoad[] | undefined, names: string[]): M
   return base;
 }
 
+/** Atleta tirado deste aparelho? */
+export function isSkipped(list: MachineLoad[] | undefined, name: string, athlete: string): boolean {
+  const item = (list ?? []).find((m) => keyOf(m.name) === keyOf(name));
+  return (item?.skip ?? []).some((a) => norm(a) === norm(athlete));
+}
+
+/** Tira (ou devolve) um atleta de um aparelho; ao tirar, a carga dele naquele aparelho sai junto. */
+export function setSkipped(list: MachineLoad[] | undefined, name: string, athlete: string, skipped: boolean): MachineLoad[] {
+  return (list ?? []).map((m) => {
+    if (keyOf(m.name) !== keyOf(name)) return m;
+    const others = (m.skip ?? []).filter((a) => norm(a) !== norm(athlete));
+    return {
+      ...m,
+      loads: skipped ? m.loads.filter((l) => norm(l.athlete) !== norm(athlete)) : m.loads,
+      skip: skipped ? [...others, athlete] : others,
+    };
+  });
+}
+
+/** Leva o aparelho para o fim da lista (na tela, o fim aparece em cima). */
+export function touchMachines(list: MachineLoad[] | undefined, names: string[]): MachineLoad[] {
+  let base = addMachines(list, names);
+  for (const raw of names) {
+    const item = base.find((m) => keyOf(m.name) === keyOf(raw));
+    if (item) base = [...base.filter((m) => m !== item), item];
+  }
+  return base;
+}
+
 /** Ao salvar: tira cargas de atletas que nao estao no treino e zeradas (os aparelhos ficam). */
 export function pruneLoads(list: MachineLoad[] | undefined, athletes: string[]): MachineLoad[] {
   return (list ?? []).map((m) => ({

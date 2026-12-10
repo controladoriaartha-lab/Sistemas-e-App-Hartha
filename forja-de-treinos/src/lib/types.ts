@@ -19,7 +19,12 @@ export type CardioSet = {
 };
 
 /** Carga usada em um aparelho, por atleta: { name: "abdução quadril", loads: [{ athlete: "Geovanil", kg: 20 }] }. */
-export type MachineLoad = { name: string; loads: { athlete: string; kg: number }[] };
+export type MachineLoad = {
+  name: string;
+  loads: { athlete: string; kg: number }[];
+  /** Atletas tirados deste aparelho (não fizeram o exercício). */
+  skip?: string[];
+};
 
 export type Workout = {
   id: string;

@@ -18,6 +18,9 @@ export type NovoTimers = {
   restEndAt?: number | null;
   restStartedAt?: number | null;
   restUsedMs?: number;
+  /** Tempo anterior do cronômetro, para o botão "voltar ao tempo anterior". */
+  prevMs?: number;
+  prevRestMs?: number;
   phase?: "idle" | "train" | "rest";
   phaseStart?: number | null;
   trainMs?: number;
@@ -42,6 +45,18 @@ function isSnapshot(value: unknown): value is NovoSnapshot {
   );
 }
 
+/** Descanso que terminou enquanto o app estava fechado: soma o usado e volta parado, sem apitar atrasado. */
+function settleRest(timers: NovoTimers) {
+  const { restRunning, restEndAt, restStartedAt } = timers;
+  if (!restRunning || (restEndAt && restEndAt > Date.now())) return;
+  if (restEndAt && restStartedAt) {
+    timers.restUsedMs = (timers.restUsedMs ?? 0) + Math.max(0, restEndAt - restStartedAt);
+  }
+  timers.restRunning = false;
+  timers.restEndAt = null;
+  timers.restStartedAt = null;
+}
+
 /** Rascunho da tela "Novo treino" salvo no aparelho, ou null se não houver. */
 export function loadNovoDraft(): NovoSnapshot | null {
   try {
@@ -49,13 +64,7 @@ export function loadNovoDraft(): NovoSnapshot | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isSnapshot(parsed)) return null;
-    // Descanso que terminou enquanto o app estava fechado: volta parado, sem apitar atrasado.
-    const { restRunning, restEndAt } = parsed.timers;
-    if (restRunning && (!restEndAt || restEndAt <= Date.now())) {
-      parsed.timers.restRunning = false;
-      parsed.timers.restEndAt = null;
-      parsed.timers.restStartedAt = null;
-    }
+    settleRest(parsed.timers);
     return parsed;
   } catch {
     return null;
@@ -81,6 +90,61 @@ export function saveNovoDraft(snapshot: NovoSnapshot): void {
 export function clearNovoDraft(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // nada a limpar
+  }
+}
+
+// ---- edição em andamento --------------------------------------------------
+
+const EDIT_KEY = "forja-edit-draft-v1";
+
+/** JSON com chaves em ordem, para comparar o treino mesmo depois de vir da nuvem. */
+function fingerprint(value: unknown): string {
+  return JSON.stringify(value, (_k, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+}
+
+/** Id do treino que ficou aberto em edição, ou null. */
+export function editDraftId(): string | null {
+  try {
+    const raw = localStorage.getItem(EDIT_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { snapshot?: unknown }) : null;
+    return isSnapshot(parsed?.snapshot) ? parsed.snapshot.workout.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rascunho de edição deste treino; null se o treino salvo mudou desde então. */
+export function loadEditDraft(current: Workout): NovoSnapshot | null {
+  try {
+    const raw = localStorage.getItem(EDIT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { base?: string; snapshot?: unknown };
+    if (!isSnapshot(parsed.snapshot) || parsed.snapshot.workout.id !== current.id) return null;
+    if (parsed.base !== fingerprint(current)) return null;
+    settleRest(parsed.snapshot.timers);
+    return parsed.snapshot;
+  } catch {
+    return null;
+  }
+}
+
+export function saveEditDraft(current: Workout, snapshot: NovoSnapshot): void {
+  try {
+    localStorage.setItem(EDIT_KEY, JSON.stringify({ base: fingerprint(current), snapshot }));
+  } catch {
+    // Sem espaço / navegação privada: só não sobrevive a fechar o app.
+  }
+}
+
+export function clearEditDraft(): void {
+  try {
+    localStorage.removeItem(EDIT_KEY);
   } catch {
     // nada a limpar
   }

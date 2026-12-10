@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AuthGate, useSplashActive } from "@/components/auth-gate";
 import { Toaster } from "@/components/ui/sonner";
 import { ACCENTS, setAccent, useAccent } from "@/lib/accent";
-import { hasNovoDraft } from "@/lib/novo-draft";
+import { editDraftId, hasNovoDraft } from "@/lib/novo-draft";
 import { toggleTheme, useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { setPersistFailureHandler } from "@/store/workouts";
@@ -29,6 +29,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     draftRestoreChecked = true;
     if (window.location.pathname === "/" && hasNovoDraft()) {
       void navigate({ to: "/novo", replace: true });
+    } else if (window.location.pathname === "/") {
+      // Edição que ficou aberta (cronômetro rodando ou mudanças não salvas): volta para ela.
+      const id = editDraftId();
+      if (id) void navigate({ to: "/treino/$id/editar", params: { id }, replace: true });
     }
   }, [navigate]);
 

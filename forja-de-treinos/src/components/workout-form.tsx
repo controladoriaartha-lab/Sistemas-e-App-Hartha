@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, History, Pencil, Play, Plus, Square, Trash2, Volume2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, History, Pencil, Play, Plus, RotateCcw, Square, Trash2, Volume2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +23,7 @@ import {
   type Focus,
   type FocusPart,
   type Intensity,
+  type MachineLoad,
   type Workout,
   workoutFoci,
   workoutFocusParts,
@@ -35,7 +36,17 @@ import { SuggestionSheet } from "@/components/suggestion-sheet";
 import { EditSheet, type EditField } from "@/components/edit-sheet";
 import { renameAthleteIn, renameCardioIn, renameExtraIn } from "@/lib/rename";
 import { hideHistory, unhideHistory, useHiddenHistory } from "@/lib/history-hidden";
-import { addMachines, getLoad, pruneLoads, removeLoad, renameLoad, setLoad } from "@/lib/machine-loads";
+import {
+  addMachines,
+  getLoad,
+  isSkipped,
+  pruneLoads,
+  removeLoad,
+  renameLoad,
+  setLoad,
+  setSkipped,
+  touchMachines,
+} from "@/lib/machine-loads";
 import {
   DEFAULT_CARDIO_KINDS,
   readRememberedCardio,
@@ -359,13 +370,17 @@ function DecimalField({
 }
 
 /** Dois cartoes com o mesmo nome (apos corrigir um nome): junta no primeiro. */
-function removeDuplicateMachines(list: { name: string; loads: { athlete: string; kg: number }[] }[]) {
-  const seen = new Map<string, { name: string; loads: { athlete: string; kg: number }[] }>();
+function removeDuplicateMachines(list: MachineLoad[]) {
+  const seen = new Map<string, MachineLoad>();
   for (const m of list) {
     const key = m.name.trim().toLowerCase();
     const cur = seen.get(key);
     if (!cur) seen.set(key, { ...m, loads: [...m.loads] });
-    else for (const l of m.loads) if (!cur.loads.some((x) => x.athlete === l.athlete)) cur.loads.push(l);
+    else {
+      for (const l of m.loads) if (!cur.loads.some((x) => x.athlete === l.athlete)) cur.loads.push(l);
+      // so continua fora quem estava fora dos dois
+      cur.skip = (cur.skip ?? []).filter((a) => m.skip?.includes(a));
+    }
   }
   return [...seen.values()];
 }
@@ -373,6 +388,7 @@ function removeDuplicateMachines(list: { name: string; loads: { athlete: string;
 export function WorkoutForm({
   initial,
   initialTimers,
+  previousTime,
   onSnapshot,
   submitLabel,
   onSubmit,
@@ -381,6 +397,8 @@ export function WorkoutForm({
   initial: Workout;
   /** Cronômetros de um rascunho salvo, para retomar de onde pararam. */
   initialTimers?: NovoTimers;
+  /** Tempo já registrado no treino em edição, para o cronômetro poder continuar dele. */
+  previousTime?: { durationMin: number; restMin: number };
   /** Chamado a cada mudança de campo/cronômetro (a tela Novo usa para guardar o rascunho). */
   onSnapshot?: (snapshot: NovoSnapshot) => void;
   submitLabel: string;
@@ -389,14 +407,19 @@ export function WorkoutForm({
 }) {
   // Os aparelhos das notas viram cartoes de peso (mesmo sem peso ainda); a linha de
   // "Aparelhos e notas" fica livre so para digitar o proximo.
-  const [draft, setDraft] = useState<Workout>(() => ({
-    ...initial,
-    notes: "",
-    machineLoads: addMachines(
-      initial.machineLoads,
-      noteLines(initial.notes, [...DEFAULT_ATHLETES, ...initial.athletes]).filter((l) => l !== "Aparelhos:"),
-    ),
-  }));
+  // Rascunho retomado (initialTimers) volta como estava, inclusive o que ainda era digitado.
+  const [draft, setDraft] = useState<Workout>(() =>
+    initialTimers
+      ? initial
+      : {
+          ...initial,
+          notes: "",
+          machineLoads: addMachines(
+            initial.machineLoads,
+            noteLines(initial.notes, [...DEFAULT_ATHLETES, ...initial.athletes]).filter((l) => l !== "Aparelhos:"),
+          ),
+        },
+  );
   const foci: Focus[] = workoutFoci(draft);
   const [durationError, setDurationError] = useState("");
   const durationRef = useRef<HTMLInputElement>(null);
@@ -591,12 +614,19 @@ export function WorkoutForm({
     setDraft((prev) => ({
       ...prev,
       notes: rest,
-      machineLoads: items.length > 0 ? addMachines(prev.machineLoads, items) : prev.machineLoads,
+      machineLoads: items.length > 0 ? touchMachines(prev.machineLoads, items) : prev.machineLoads,
     }));
   }
 
   function removeMachine(name: string) {
     patch({ machineLoads: removeLoad(draft.machineLoads, name) });
+  }
+
+  /** Lixeira do atleta: tira so ele do aparelho; se ninguem sobrar, o aparelho sai. */
+  function removeAthleteFromMachine(name: string, athlete: string) {
+    const next = setSkipped(draft.machineLoads, name, athlete, true);
+    const nobody = draft.athletes.every((a) => isSkipped(next, name, a));
+    patch({ machineLoads: nobody ? removeLoad(next, name) : next });
   }
 
   function renameAthlete(from: string, to: string) {
@@ -792,6 +822,10 @@ export function WorkoutForm({
   );
   const [restUsedMs, setRestUsedMs] = useState(fromOld ? (saved?.restMs ?? 0) : (saved?.restUsedMs ?? 0));
   const [, setTimerTick] = useState(0);
+  // Tempo anterior: o ultimo encerrado (ou o ja salvo no treino em edicao).
+  const [prevMs, setPrevMs] = useState(saved?.prevMs ?? (previousTime?.durationMin ?? 0) * 60000);
+  const [prevRestMs, setPrevRestMs] = useState(saved?.prevRestMs ?? (previousTime?.restMin ?? 0) * 60000);
+  const canResume = prevMs > 0 && prevMs < TIMER_MAX_MS;
 
   function trainElapsed(now = Date.now()) {
     return timerRunning && timerStart ? Math.min(now - timerStart, TIMER_MAX_MS) : (timerFinalMs ?? 0);
@@ -874,6 +908,8 @@ export function WorkoutForm({
       setTimerRunning(false);
       setTimerStart(null);
       setTimerFinalMs(elapsed);
+      setPrevMs(elapsed);
+      setPrevRestMs(rest);
       setDurationError("");
       patch(timeFields(elapsed, rest));
     } else {
@@ -882,6 +918,17 @@ export function WorkoutForm({
       setRestUsedMs(0);
       setTimerRunning(true);
     }
+  }
+
+  /** Volta ao tempo anterior e segue contando dele (soma o que ja rodou desde o reinicio). */
+  function resumePrevious() {
+    const now = Date.now();
+    setTimerStart(now - (prevMs + (timerRunning ? trainElapsed(now) : 0)));
+    setTimerFinalMs(null);
+    setRestUsedMs(prevRestMs + (timerRunning ? restUsedMs : 0));
+    setTimerRunning(true);
+    setPrevMs(0);
+    setDurationError("");
   }
 
   useEffect(() => {
@@ -896,6 +943,8 @@ export function WorkoutForm({
         restEndAt,
         restStartedAt,
         restUsedMs,
+        prevMs,
+        prevRestMs,
       },
     });
   }, [
@@ -909,6 +958,8 @@ export function WorkoutForm({
     restEndAt,
     restStartedAt,
     restUsedMs,
+    prevMs,
+    prevRestMs,
   ]);
 
   useEffect(() => {
@@ -1162,6 +1213,16 @@ export function WorkoutForm({
                 )}
               </button>
             </div>
+            {canResume && (
+              <button
+                type="button"
+                onClick={resumePrevious}
+                className="btn-3d mt-2 flex min-h-11 w-full items-center justify-center gap-2 px-3 text-[18px] font-medium"
+              >
+                <RotateCcw className="size-4 shrink-0" />
+                Voltar ao tempo anterior ({formatStopwatch(prevMs)})
+              </button>
+            )}
           </div>
 
           <div className="border-t border-border/70 px-4 py-3">
@@ -1319,51 +1380,78 @@ export function WorkoutForm({
         />
         {machines.length > 0 && (
           <div className="space-y-2.5 pt-1">
-            {machines.map((name) => {
-              const names = draft.athletes.length > 0 ? draft.athletes : ["Atleta"];
+            {[...machines].reverse().map((name) => {
+              const everyone = draft.athletes.length > 0 ? draft.athletes : ["Atleta"];
+              const names = everyone.filter((a) => !isSkipped(draft.machineLoads, name, a));
+              const out = everyone.filter((a) => isSkipped(draft.machineLoads, name, a));
               return (
                 <div key={name} className="stat-tile space-y-2 p-3">
-                  <p className="break-words font-display text-[26px] leading-tight text-foreground">{name}</p>
-                  <div className="flex items-stretch gap-2.5">
-                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-2">
-                      {names.map((athlete) => (
-                        <Fuse key={athlete} large label={draft.athletes.length > 0 ? athlete : "Peso"}>
-                          <DecimalField
-                            bare
-                            value={getLoad(draft.machineLoads, name, athlete)}
-                            max={500}
-                            step={2.5}
-                            aria-label={`Peso de ${athlete} em ${name}`}
-                            onChange={(kg) =>
-                              patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })
-                            }
-                          />
-                        </Fuse>
-                      ))}
-                    </div>
-                    {/* editar (aparelho e atletas) e excluir */}
-                    <div className="flex w-12 shrink-0 flex-col gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setEditor({ kind: "machine", name })}
-                        aria-label={`Editar ${name}`}
-                        title="Editar aparelho e atletas"
-                        className="btn-3d flex flex-1 items-center justify-center"
-                      >
-                        <Pencil className="size-5" />
-                      </button>
+                  <div className="flex items-center gap-2">
+                    <p className="min-w-0 break-words font-display text-[26px] leading-tight text-foreground">{name}</p>
+                    <button
+                      type="button"
+                      onClick={() => setEditor({ kind: "machine", name })}
+                      aria-label={`Editar ${name}`}
+                      title="Editar aparelho e atletas"
+                      className="btn-3d flex size-9 shrink-0 items-center justify-center"
+                    >
+                      <Pencil className="size-4" />
+                    </button>
+                  </div>
+                  {names.map((athlete) => (
+                    <div key={athlete} className="flex items-stretch gap-2.5">
+                      <Fuse large className="flex-1" label={draft.athletes.length > 0 ? athlete : "Peso"}>
+                        <DecimalField
+                          bare
+                          value={getLoad(draft.machineLoads, name, athlete)}
+                          max={500}
+                          step={2.5}
+                          aria-label={`Peso de ${athlete} em ${name}`}
+                          onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
+                        />
+                      </Fuse>
                       <button
                         type="button"
                         data-danger="true"
-                        onClick={() => removeMachine(name)}
-                        aria-label={`Excluir ${name}`}
+                        onClick={() =>
+                          draft.athletes.length > 0 ? removeAthleteFromMachine(name, athlete) : removeMachine(name)
+                        }
+                        aria-label={draft.athletes.length > 0 ? `Tirar ${athlete} de ${name}` : `Excluir ${name}`}
                         title="Excluir"
-                        className="btn-3d flex flex-1 items-center justify-center"
+                        className="btn-3d flex w-12 shrink-0 items-center justify-center"
                       >
                         <Trash2 className="size-5" />
                       </button>
                     </div>
-                  </div>
+                  ))}
+                  {out.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {out.map((athlete) => (
+                        <button
+                          key={athlete}
+                          type="button"
+                          onClick={() =>
+                            patch({ machineLoads: setSkipped(draft.machineLoads, name, athlete, false) })
+                          }
+                          className="inline-flex min-h-9 items-center gap-1 rounded-full border border-dashed border-border px-3 text-[18px] font-medium text-muted-foreground"
+                        >
+                          <Plus className="size-4" />
+                          {athlete}
+                        </button>
+                      ))}
+                      {names.length === 0 && (
+                        <button
+                          type="button"
+                          data-danger="true"
+                          onClick={() => removeMachine(name)}
+                          aria-label={`Excluir ${name}`}
+                          className="btn-3d ml-auto flex size-9 items-center justify-center"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1757,12 +1845,12 @@ export function WorkoutForm({
         <Button
           type="button"
           variant="secondary"
-          className="h-14 flex-1 text-[24px]"
+          className="h-14 flex-1 px-2 text-[21px]"
           onClick={onCancel}
         >
           Cancelar
         </Button>
-        <Button type="submit" className="h-14 flex-1 text-[24px]">
+        <Button type="submit" className="h-14 flex-1 px-2 text-[21px]">
           {submitLabel}
         </Button>
       </div>

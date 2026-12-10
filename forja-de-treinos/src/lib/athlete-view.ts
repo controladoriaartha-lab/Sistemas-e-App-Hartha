@@ -37,6 +37,22 @@ function onlyMine(text: string, athlete: string, others: string[]): string {
     .trim();
 }
 
+/** Tira das notas os aparelhos que o atleta não fez (lixeira do atleta no aparelho). */
+function withoutSkipped(text: string, loads: Workout["machineLoads"], athlete: string): string {
+  const skipped = new Set(
+    (loads ?? []).filter((m) => m.skip?.some((a) => sameAthlete(a, athlete))).map((m) => norm(m.name)),
+  );
+  if (skipped.size === 0) return text;
+  const prefix = /^aparelhos?\s*:\s*/i.exec(text)?.[0] ?? "";
+  const rest = text
+    .slice(prefix.length)
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !skipped.has(norm(s)))
+    .join(", ");
+  return rest ? `${prefix}${rest}` : "";
+}
+
 export function forAthlete(list: Workout[], athlete: string): Workout[] {
   return list
     .filter((w) => w.athletes.some((a) => sameAthlete(a, athlete)))
@@ -52,7 +68,7 @@ export function forAthlete(list: Workout[], athlete: string): Workout[] {
       focusLabel: formatFocusParts(mine.map((p) => ({ focus: p.focus, athletes: null }))),
       athletes: [athlete],
       muscleGroups: w.muscleGroups.map((g) => onlyMine(g, athlete, others)).filter(Boolean),
-      notes: onlyMine(w.notes, athlete, others),
+      notes: withoutSkipped(onlyMine(w.notes, athlete, others), w.machineLoads, athlete),
       machineLoads: w.machineLoads
         ?.map((m) => ({ ...m, loads: m.loads.filter((l) => sameAthlete(l.athlete, athlete)) }))
         .filter((m) => m.loads.length > 0),

@@ -38,7 +38,7 @@ export function renameAthleteIn<T extends Workout>(w: T, from: string, to: strin
     changed = true;
   }
 
-  const machineLoads = w.machineLoads?.map((m) => ({ ...m, loads: m.loads.map((l) => ({ ...l, athlete: swap(l.athlete) })) }));
+  const machineLoads = w.machineLoads?.map((m) => ({ ...m, loads: m.loads.map((l) => ({ ...l, athlete: swap(l.athlete) })), ...(m.skip ? { skip: m.skip.map(swap) } : {}) }));
   const core = w.core.map((r) => (sameAthlete(r.athlete, from) ? { ...r, athlete: swap(r.athlete as string) } : r));
   const cardio = w.cardio.map((r) => (sameAthlete(r.athlete, from) ? { ...r, athlete: swap(r.athlete as string) } : r));
 

@@ -31,6 +31,8 @@ export type ExerciseEntry = {
   generic?: boolean;
   core?: boolean;
   notes?: boolean;
+  /** Atividade a que a entrada pertence (ex.: "yoga"): vira um botão no gráfico Músculos trabalhados. */
+  activity?: string;
 };
 
 export const LEGS: Weights = { quadriceps: 1, posteriores: 1, gluteos: 0.8, panturrilha: 0.7 };
@@ -39,7 +41,7 @@ const e = (
   name: string,
   test: RegExp,
   weights: Weights,
-  options: Partial<Pick<ExerciseEntry, "generic" | "core" | "notes">> = {},
+  options: Partial<Pick<ExerciseEntry, "generic" | "core" | "notes" | "activity">> = {},
 ): ExerciseEntry => ({ name, test, weights, ...options });
 
 // Qualquer parte do ombro: "deltoide posterior", "ombro lateral"…
@@ -243,6 +245,86 @@ export const ENTRIES: ExerciseEntry[] = [
     biceps: 0.35,
   }),
 
+
+  // ───── YOGA (Hatha): posturas (asanas) e o que cada uma trabalha ─────
+  // Fontes: anatomia clássica do Hatha Yoga (músculos que sustentam ou alongam cada postura).
+  // O peso é o quanto o músculo trabalha na postura (1 = principal). Nomes em português e
+  // em sânscrito. Palavras comuns do dia a dia ("ponte", "gato", "cobra"...) não valem nas Notas.
+  e("Yoga", /yoga|ioga|hatha|vinyasa|ashtanga|\basanas?\b|\basana\b/, {
+    abdomen: 0.5, ombros: 0.5, quadriceps: 0.5, gluteos: 0.45, posteriores: 0.45,
+    triceps: 0.35, lombar: 0.35, panturrilha: 0.3, dorsais: 0.3, peitoral: 0.25, antebraco: 0.25,
+  }, { activity: "yoga" }),
+  // Saudação ao Sol (12 posturas: em pé, flexão à frente, afundo, prancha, chaturanga, cobra, cachorro olhando para baixo)
+  e("Surya Namaskar (Saudação ao Sol)", /surya|saudacao ao sol|sun salutation/, {
+    ombros: 0.8, triceps: 0.7, abdomen: 0.7, quadriceps: 0.7, gluteos: 0.6, posteriores: 0.6,
+    lombar: 0.5, peitoral: 0.45, dorsais: 0.4, panturrilha: 0.4, antebraco: 0.4,
+  }, { activity: "yoga" }),
+  e("Chandra Namaskar (Saudação à Lua)", /chandra|saudacao a lua|moon salutation/, {
+    quadriceps: 0.8, gluteos: 0.7, abdomen: 0.6, posteriores: 0.5, ombros: 0.4, panturrilha: 0.4,
+  }, { activity: "yoga" }),
+  // Em pé: pernas e quadril
+  e("Tadasana (montanha)", /tadasana|postura da montanha|montanha/, { quadriceps: 0.3, abdomen: 0.3, panturrilha: 0.2 }, { activity: "yoga", notes: false }),
+  e("Utkatasana (cadeira)", /utkatasana|postura da cadeira|cadeira poderosa/, {
+    quadriceps: 1, gluteos: 0.7, ombros: 0.4, lombar: 0.3, panturrilha: 0.3,
+  }, { activity: "yoga" }),
+  e("Virabhadrasana (guerreiro)", /virabhadra|guerreiro/, {
+    quadriceps: 1, gluteos: 0.8, ombros: 0.6, posteriores: 0.3, panturrilha: 0.3, abdomen: 0.3,
+  }, { activity: "yoga", notes: false }),
+  e("Trikonasana (triângulo)", /trikona|triangulo/, {
+    posteriores: 0.7, abdomen: 0.5, quadriceps: 0.4, gluteos: 0.4, ombros: 0.2,
+  }, { activity: "yoga", notes: false }),
+  e("Parsvakonasana (ângulo lateral)", /parsvakona|angulo lateral/, {
+    quadriceps: 0.9, gluteos: 0.6, abdomen: 0.5, ombros: 0.3, posteriores: 0.3,
+  }, { activity: "yoga" }),
+  e("Vrksasana (árvore)", /vrksasana|vrikshasana|postura da arvore|\barvore\b/, {
+    gluteos: 0.6, quadriceps: 0.5, panturrilha: 0.5, abdomen: 0.3,
+  }, { activity: "yoga", notes: false }),
+  e("Ardha Chandrasana (meia lua)", /ardha chandrasana|meia lua/, { gluteos: 0.8, quadriceps: 0.6, abdomen: 0.4, posteriores: 0.3 }, { activity: "yoga" }),
+  e("Garudasana (águia)", /garudasana|\baguia\b/, { quadriceps: 0.6, gluteos: 0.6, ombros: 0.6, dorsais: 0.3, trapezio: 0.3 }, { activity: "yoga", notes: false }),
+  e("Natarajasana (dançarino)", /natarajasana|danarino|dancarino|postura do dancarino/, { quadriceps: 0.7, gluteos: 0.6, lombar: 0.5, ombros: 0.3 }, { activity: "yoga" }),
+  e("Malasana (cócoras)", /malasana|guirlanda|cocoras/, { quadriceps: 0.7, gluteos: 0.7, lombar: 0.3, posteriores: 0.3 }, { activity: "yoga", notes: false }),
+  // Flexões à frente (alongam posteriores e lombar)
+  e("Uttanasana / Padahastasana (flexão à frente em pé)", /uttanasana|padahastasana|pada hastasana|prasarita|flexao a frente em pe/, {
+    posteriores: 0.9, lombar: 0.5, panturrilha: 0.4, quadriceps: 0.3,
+  }, { activity: "yoga" }),
+  e("Paschimottanasana (flexão sentada)", /paschimottanasana|pascimottanasana|janu ?sirsasana|flexao a frente sentad/, {
+    posteriores: 0.8, lombar: 0.5, panturrilha: 0.3,
+  }, { activity: "yoga" }),
+  // Apoio nas mãos / prancha
+  e("Phalakasana (prancha)", /phalakasana/, { abdomen: 1, ombros: 0.6, triceps: 0.5, lombar: 0.4, peitoral: 0.4, quadriceps: 0.3 }, { activity: "yoga", core: true }),
+  e("Chaturanga Dandasana", /chaturanga|prancha baixa|quatro apoios/, { triceps: 1, peitoral: 0.7, ombros: 0.7, abdomen: 0.7, antebraco: 0.4 }, { activity: "yoga" }),
+  e("Adho Mukha Svanasana (cachorro olhando para baixo)", /adho mukha|cachorro olhando para baixo|cachorro para baixo|downward dog|down dog/, {
+    ombros: 0.8, posteriores: 0.7, triceps: 0.5, dorsais: 0.5, panturrilha: 0.6, antebraco: 0.4, quadriceps: 0.3,
+  }, { activity: "yoga" }),
+  e("Vasisthasana (prancha lateral)", /vasisthasana|prancha lateral|side plank/, { abdomen: 0.9, ombros: 0.7, triceps: 0.5, gluteos: 0.4, antebraco: 0.4 }, { activity: "yoga" }),
+  e("Bakasana (corvo)", /bakasana|corvo|crow pose/, { antebraco: 0.7, abdomen: 0.8, triceps: 0.6, ombros: 0.6, peitoral: 0.4 }, { activity: "yoga", notes: false }),
+  e("Sirsasana / Pincha (apoio de cabeça/antebraços)", /sirsasana|pincha|parada de cabeca|headstand/, { ombros: 0.8, abdomen: 0.6, trapezio: 0.6, triceps: 0.4, antebraco: 0.4 }, { activity: "yoga" }),
+  // Deitado de bruços: extensores da coluna
+  e("Bhujangasana (cobra)", /bhujangasana|cobra/, { lombar: 1, peitoral: 0.5, gluteos: 0.4, ombros: 0.3, triceps: 0.3 }, { activity: "yoga", notes: false }),
+  e("Urdhva Mukha Svanasana (cachorro olhando para cima)", /urdhva mukha|cachorro olhando para cima|cachorro para cima|upward dog/, {
+    lombar: 0.7, triceps: 0.6, peitoral: 0.5, ombros: 0.5, gluteos: 0.3,
+  }, { activity: "yoga" }),
+  e("Salabhasana (gafanhoto)", /salabhasana|gafanhoto|locust/, { lombar: 1, gluteos: 0.7, posteriores: 0.6, dorsais: 0.4 }, { activity: "yoga", notes: false }),
+  e("Dhanurasana (arco)", /dhanurasana|postura do arco|\barco\b/, { lombar: 1, quadriceps: 0.7, gluteos: 0.6, peitoral: 0.5, ombros: 0.3 }, { activity: "yoga", notes: false }),
+  e("Ustrasana (camelo)", /ustrasana|camelo/, { lombar: 0.7, quadriceps: 0.6, peitoral: 0.4, abdomen: 0.3, gluteos: 0.4 }, { activity: "yoga", notes: false }),
+  e("Urdhva Dhanurasana (roda)", /urdhva dhanurasana|\broda\b|ponte completa|wheel pose/, {
+    gluteos: 0.8, quadriceps: 0.7, ombros: 0.7, triceps: 0.7, lombar: 0.7, peitoral: 0.5,
+  }, { activity: "yoga", notes: false }),
+  // Deitado de costas
+  e("Setu Bandhasana (ponte)", /setu bandha|ponte yoga|bridge pose/, { gluteos: 1, posteriores: 0.7, lombar: 0.5, quadriceps: 0.5 }, { activity: "yoga" }),
+  e("Navasana (barco)", /navasana|postura do barco|\bbarco\b/, { abdomen: 1, quadriceps: 0.6, lombar: 0.4 }, { activity: "yoga", core: true, notes: false }),
+  e("Uttanapadasana / Pavanamuktasana (pernas elevadas)", /uttanapadasana|pavanamuktasana|pernas elevadas/, { abdomen: 0.9, quadriceps: 0.5, lombar: 0.2 }, { activity: "yoga", core: true }),
+  e("Halasana / Sarvangasana (arado e vela)", /halasana|sarvangasana|\barado\b|postura da vela|\bvela\b/, { abdomen: 0.5, ombros: 0.6, trapezio: 0.5, posteriores: 0.5, lombar: 0.3 }, { activity: "yoga", notes: false }),
+  e("Matsyasana (peixe)", /matsyasana|postura do peixe|\bpeixe\b/, { trapezio: 0.6, dorsais: 0.4, peitoral: 0.4 }, { activity: "yoga", notes: false }),
+  e("Supta Padangusthasana", /supta padangusth|alongamento de perna deitado/, { posteriores: 0.8, gluteos: 0.3 }, { activity: "yoga" }),
+  e("Savasana", /savasana|shavasana|relaxamento final/, { abdomen: 0.05 }, { activity: "yoga" }),
+  // Sentado, torções e quadril
+  e("Ardha Matsyendrasana (torção sentada)", /matsyendrasana|torcao sentada|torcao|twist/, { abdomen: 0.6, lombar: 0.4, dorsais: 0.3, gluteos: 0.2 }, { activity: "yoga", core: true, notes: false }),
+  e("Baddha Konasana (borboleta)", /baddha ?konasana|borboleta|butterfly/, { gluteos: 0.3, quadriceps: 0.3, lombar: 0.3 }, { activity: "yoga", notes: false }),
+  e("Balasana (criança)", /balasana|postura da crianca|\bcrianca\b/, { lombar: 0.2, dorsais: 0.2, gluteos: 0.2 }, { activity: "yoga", notes: false }),
+  e("Marjaryasana / Bitilasana (gato-vaca)", /marjaryasana|bitilasana|gato[ -]?vaca|cat[ -]?cow|\bgato\b/, { abdomen: 0.5, lombar: 0.5, dorsais: 0.3, ombros: 0.2 }, { activity: "yoga", notes: false }),
+  e("Meditação / respiração (Sukhasana, Padmasana, Pranayama)", /sukhasana|padmasana|lotus|pranayama|kapalabhati|nauli|meditacao/, { abdomen: 0.2, lombar: 0.2 }, { activity: "yoga", notes: false }),
+
   // ───── Grupos digitados por extenso ─────
   e("Braços", /bracos?|membros superiores|superiores/, { biceps: 1, triceps: 1, antebraco: 0.6 }),
   e("Posterior de coxa", /posteriores( de coxa)?|posterior( de coxa)?|isquio\w*/, {
@@ -267,6 +349,14 @@ export const ENTRIES: ExerciseEntry[] = [
 /** Cardio: o que cada tipo trabalha (a primeira entrada que casar vence). */
 export const CARDIO_ENTRIES: { name: string; test: RegExp; weights: Weights }[] = [
   {
+    name: "Yoga",
+    test: /yoga|ioga|hatha|vinyasa|ashtanga|asanas?|surya|saudacao ao sol/,
+    weights: {
+      abdomen: 0.5, ombros: 0.5, quadriceps: 0.5, gluteos: 0.45, posteriores: 0.45,
+      triceps: 0.35, lombar: 0.35, panturrilha: 0.3, dorsais: 0.3, peitoral: 0.25, antebraco: 0.25,
+    },
+  },
+  {
     name: "Air bike",
     test: /air ?bike|assault|ventilada/,
     weights: { quadriceps: 0.9, gluteos: 0.6, ombros: 0.4, triceps: 0.3, biceps: 0.3, dorsais: 0.3 },
@@ -287,7 +377,7 @@ export const CARDIO_ENTRIES: { name: string; test: RegExp; weights: Weights }[] 
     weights: { quadriceps: 0.9, gluteos: 0.9, panturrilha: 0.7, posteriores: 0.6 },
   },
   {
-    name: "Corrida / esteira",
+    name: "Corrida",
     test: /corrida|correr|esteira|\brun\w*|trote|sprint/,
     weights: { quadriceps: 0.8, posteriores: 0.8, gluteos: 0.7, panturrilha: 0.9 },
   },
@@ -384,7 +474,13 @@ export function setCustomExercises(
   });
 }
 
-export type ExerciseHit = { name: string; weights: Weights; core: boolean; generic: boolean };
+export type ExerciseHit = {
+  name: string;
+  weights: Weights;
+  core: boolean;
+  generic: boolean;
+  activity?: string;
+};
 
 /**
  * Exercícios reconhecidos num texto livre (nome de grupo, de exercício ou as
@@ -405,6 +501,7 @@ export function matchExercises(text: string, options: { forNotes?: boolean } = {
         weights: entry.weights,
         core: Boolean(entry.core),
         generic: generic,
+        activity: entry.activity,
       });
       rest = rest.replace(match[0], " ");
     }
@@ -414,8 +511,26 @@ export function matchExercises(text: string, options: { forNotes?: boolean } = {
   return hits;
 }
 
+/** Tipo de cardio reconhecido ("Bike", "Corrida", "Yoga"…) e as regiões que ele trabalha. */
+export function matchCardioKind(kind: string): { name: string | null; weights: Weights } {
+  const name = normalizeText(kind);
+  const entry = CARDIO_ENTRIES.find((c) => c.test.test(name));
+  if (!entry) return { name: null, weights: CARDIO_DEFAULT };
+  // Yoga com posturas citadas ("Yoga - saudação ao sol, guerreiro"): soma o que cada postura trabalha.
+  if (entry.name === "Yoga") {
+    const asanas = matchExercises(kind).filter((h) => h.activity === "yoga");
+    const merged: Weights = { ...entry.weights };
+    for (const hit of asanas) {
+      for (const [id, w] of Object.entries(hit.weights) as [RegionId, number][]) {
+        merged[id] = Math.max(merged[id] ?? 0, w);
+      }
+    }
+    return { name: entry.name, weights: merged };
+  }
+  return { name: entry.name, weights: entry.weights };
+}
+
 /** Regiões de um tipo de cardio ("Bike", "Esteira", "Natação"…). */
 export function matchCardio(kind: string): Weights {
-  const name = normalizeText(kind);
-  return CARDIO_ENTRIES.find((entry) => entry.test.test(name))?.weights ?? CARDIO_DEFAULT;
+  return matchCardioKind(kind).weights;
 }

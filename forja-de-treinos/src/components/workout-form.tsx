@@ -607,6 +607,16 @@ export function WorkoutForm({
   // cartao e sai da linha, que fica livre para o proximo.
   const machines = (draft.machineLoads ?? []).map((m) => m.name);
 
+  // O contador "Aparelhos" acompanha os aparelhos descritos (como o timer na duração):
+  // cada aparelho que entra ou sai das notas muda o número sozinho. Abrir um treino
+  // salvo não mexe no que já estava lá — só vale a partir da próxima mudança.
+  const lastMachineCount = useRef(machines.length);
+  useEffect(() => {
+    if (machines.length === lastMachineCount.current) return;
+    lastMachineCount.current = machines.length;
+    setDraft((prev) => (prev.machines === Math.min(20, machines.length) ? prev : { ...prev, machines: Math.min(20, machines.length) }));
+  }, [machines.length]);
+
   function commitNotes(text: string, includeLast: boolean) {
     const parts = text.split(/[,;\n]/);
     const rest = includeLast ? "" : (parts.pop() ?? "");

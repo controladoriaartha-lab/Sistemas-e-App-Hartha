@@ -30,6 +30,7 @@ import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   HEAT_GRADIENT,
+  activitiesIn,
   IDLE_COLOR,
   heatColor,
   levelColor,
@@ -74,6 +75,8 @@ export function DashboardPanel({
 }) {
   const theme = useTheme();
   const [muscleView, setMuscleView] = useState<"periodo" | "semana" | "ultimo">("periodo");
+  // Botão de atividade (Pernas, Braços, Bike, Yoga…): mostra só os músculos dela. null = tudo.
+  const [muscleActivity, setMuscleActivity] = useState<string | null>(null);
   const [compareMetric, setCompareMetric] = useState<CompareMetric>("sessoes");
   const [openRank, setOpenRank] = useState<string | null>(null);
   const [pickedMachine, setPickedMachine] = useState<string | null>(null);
@@ -115,12 +118,15 @@ export function DashboardPanel({
       : muscleView === "semana"
         ? workouts.filter((w) => w.date >= sevenDaysAgo)
         : workouts;
-  const muscleRegions = regionRatios(muscleWorkouts);
+  const activities = activitiesIn(workouts);
+  const activeActivity = activities.some((a) => a.key === muscleActivity) ? muscleActivity : null;
+  const muscleRegions = regionRatios(muscleWorkouts, activeActivity ?? undefined);
   const muscleLevels = Object.fromEntries(muscleRegions.map((r) => [r.id, r.ratio]));
-  const anyMuscleWorked =
-    muscleView === "periodo" ? muscleRegions.length > 0 : regionRatios(workouts).length > 0;
+  const anyMuscleWorked = regionRatios(workouts).length > 0;
+  const activityLabel = activities.find((a) => a.key === activeActivity)?.label;
   const muscleCaption =
-    muscleView === "ultimo"
+    (activityLabel ? `${activityLabel} · ` : "") +
+    (muscleView === "ultimo"
       ? `Treino de ${lastWorkoutDate.slice(8, 10)}/${lastWorkoutDate.slice(5, 7)}`
       : `${muscleWorkouts.length} ${muscleWorkouts.length === 1 ? "treino" : "treinos"}${
           muscleView === "semana"
@@ -128,7 +134,7 @@ export function DashboardPanel({
             : periodActive
               ? ` ${periodLabel}`
               : " no diário"
-        }`;
+        }`);
 
   const focusData = [
     { name: "Pernas", minutes: stats.byFocus.pernas.minutes, count: stats.byFocus.pernas.count },
@@ -231,6 +237,22 @@ export function DashboardPanel({
               </button>
             ))}
           </div>
+          {activities.length > 1 && (
+            <div className="mb-3 flex flex-wrap gap-2">
+              {[{ key: null, label: "Tudo" }, ...activities].map((a) => (
+                <button
+                  key={a.key ?? "tudo"}
+                  type="button"
+                  onClick={() => setMuscleActivity(a.key)}
+                  data-on={a.key === activeActivity}
+                  aria-pressed={a.key === activeActivity}
+                  className="pill-3d min-h-11 px-4 text-[21px] font-medium"
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="mb-3 text-[21px] text-faint">{muscleCaption}</p>
           {muscleRegions.length === 0 ? (
             <p className="py-6 text-center text-[21px] text-muted-foreground">

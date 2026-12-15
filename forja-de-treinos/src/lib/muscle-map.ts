@@ -2,7 +2,7 @@ import { addDays, format, parseISO, startOfWeek } from "date-fns";
 import { sameAthlete } from "./athlete-view";
 import {
   LEGS,
-  matchCardio,
+  matchCardioKind,
   matchExercises,
   type ExerciseHit,
   type Weights,
@@ -58,7 +58,46 @@ const FOCUS_WEIGHTS: Record<string, Weights> = {
   bracos: { biceps: 0.8, triceps: 0.8, antebraco: 0.5, ombros: 0.35 },
 };
 
-type Signal = { weights: Weights; scale: number };
+type Signal = { weights: Weights; scale: number; activity: string };
+
+/** Botões do gráfico "Músculos trabalhados": cada atividade que aparece nos treinos. */
+export type Activity = { key: string; label: string };
+
+const LEG_REGIONS: RegionId[] = ["quadriceps", "posteriores", "gluteos", "panturrilha"];
+const ARM_REGIONS: RegionId[] = ["biceps", "triceps", "antebraco"];
+const CORE_REGIONS: RegionId[] = ["abdomen", "lombar"];
+
+const ACTIVITY_LABEL: Record<string, string> = {
+  pernas: "Pernas",
+  bracos: "Braços",
+  tronco: "Peito e costas",
+  core: "Core",
+  pesos: "Pesos",
+  yoga: "Yoga",
+};
+
+/** Em qual botão cai um exercício de força: pela região que ele mais trabalha. */
+function strengthActivity(hit: ExerciseHit): string {
+  if (hit.activity) return hit.activity;
+  if (hit.generic) return "pesos";
+  if (hit.core) return "core";
+  const sum = (ids: RegionId[]) => ids.reduce((t, id) => t + (hit.weights[id] ?? 0), 0);
+  const upper = sum(["ombros", "peitoral", "dorsais", "trapezio"]);
+  const groups: [string, number][] = [
+    ["pernas", sum(LEG_REGIONS)],
+    ["bracos", sum(ARM_REGIONS)],
+    ["tronco", upper],
+    ["core", sum(CORE_REGIONS)],
+  ];
+  return groups.sort((a, b) => b[1] - a[1])[0][0];
+}
+
+function cardioActivity(kind: string): { key: string; label: string } {
+  const { name } = matchCardioKind(kind);
+  if (name) return { key: name.toLowerCase(), label: name };
+  const typed = kind.trim();
+  return { key: typed.toLowerCase(), label: typed.charAt(0).toUpperCase() + typed.slice(1) };
+}
 
 // Core conta pelo que foi feito (séries × repetições), não por ter treinado no dia:
 // 72 repetições (ex.: 3×24) valem uma sessão cheia; 3×12 (36) vale meia sessão.
@@ -114,22 +153,25 @@ function workoutSignals(w: Workout, bestKg: Map<string, number> = new Map()): Si
     for (const hit of matchExercises(name) as ExerciseHit[]) {
       // Abdominal digitado nos grupos: se o core tem séries e repetições, vale o que foi feito.
       if (hasCoreLoad && hit.core) continue;
-      // "Pesos"/"halteres" soltos não dizem qual músculo: em dia de pernas não
-      // viram braços (o foco do dia já cobre o que foi trabalhado).
-      if (hit.generic && foci.includes("pernas") && !foci.includes("bracos")) continue;
-      signals.push({ weights: hit.weights, scale: 1 });
+      // "Pesos"/"halteres" digitados contam como músculo trabalhado (braços e ombros),
+      // mesmo em dia de pernas: quem fez pernas e também pesos trabalhou os dois.
+      signals.push({ weights: hit.weights, scale: 1, activity: strengthActivity(hit) });
     }
   }
 
   for (const f of foci) {
     const focus = FOCUS_WEIGHTS[f];
-    if (focus) signals.push({ weights: focus, scale: 1 });
+    if (focus) signals.push({ weights: focus, scale: 1, activity: f });
   }
 
   for (const row of w.cardio.filter((r) => r.kind.trim())) {
     // 30 minutos de cardio já contam como cheio, e cardio pesa menos que musculação.
     const volume = Math.min(1, (row.minutes || 15) / 30);
-    signals.push({ weights: matchCardio(row.kind), scale: 0.7 * volume });
+    signals.push({
+      weights: matchCardioKind(row.kind).weights,
+      scale: 0.7 * volume,
+      activity: cardioActivity(row.kind).key,
+    });
   }
 
   // Cargas por aparelho: quanto mais pesado (em relação ao melhor peso já registrado naquele
@@ -143,14 +185,18 @@ function workoutSignals(w: Workout, bestKg: Map<string, number> = new Map()): Si
     if (kg <= 0 || best <= 0) continue;
     for (const hit of matchExercises(m.name)) {
       if (hasCoreLoad && hit.core) continue;
-      signals.push({ weights: hit.weights, scale: 0.35 + 0.35 * Math.min(1, kg / best) });
+      signals.push({
+        weights: hit.weights,
+        scale: 0.35 + 0.35 * Math.min(1, kg / best),
+        activity: strengthActivity(hit),
+      });
     }
   }
 
   // Notas: exercícios citados no texto livre (vale metade; sem "halter"/"peso" soltos).
   for (const hit of matchExercises(w.notes, { forNotes: true })) {
     if (hasCoreLoad && hit.core) continue;
-    signals.push({ weights: hit.weights, scale: 0.5 });
+    signals.push({ weights: hit.weights, scale: 0.5, activity: strengthActivity(hit) });
   }
   return signals;
 }
@@ -162,7 +208,11 @@ function workoutSignals(w: Workout, bestKg: Map<string, number> = new Map()): Si
  * treinos e normaliza pelo mais trabalhado (1 = o mais ressaltado). Só devolve
  * regiões com algum trabalho, da mais para a menos trabalhada.
  */
-function regionTotals(workouts: Workout[], reference: Workout[] = workouts): Map<RegionId, number> {
+function regionTotals(
+  workouts: Workout[],
+  reference: Workout[] = workouts,
+  activity?: string,
+): Map<RegionId, number> {
   const totals = new Map<RegionId, number>();
   // melhor peso de cada aparelho entre os treinos considerados
   const bestKg = new Map<string, number>();
@@ -176,14 +226,15 @@ function regionTotals(workouts: Workout[], reference: Workout[] = workouts): Map
   }
   for (const w of workouts) {
     const untouched = new Map<RegionId, number>();
-    for (const { weights, scale } of workoutSignals(w, bestKg)) {
+    for (const { weights, scale, activity: tag } of workoutSignals(w, bestKg)) {
+      if (activity && tag !== activity) continue;
       for (const [id, weight] of Object.entries(weights) as [RegionId, number][]) {
         const miss = untouched.get(id) ?? 1;
         untouched.set(id, miss * (1 - Math.min(1, weight * scale)));
       }
     }
     for (const [id, miss] of untouched) totals.set(id, (totals.get(id) ?? 0) + (1 - miss));
-    const core = coreLoad(w);
+    const core = !activity || activity === "core" ? coreLoad(w) : null;
     if (core) {
       for (const [id, value] of Object.entries(core) as [RegionId, number][]) {
         totals.set(id, (totals.get(id) ?? 0) + value);
@@ -193,10 +244,39 @@ function regionTotals(workouts: Workout[], reference: Workout[] = workouts): Map
   return totals;
 }
 
+/**
+ * Botões de atividade do gráfico "Músculos trabalhados": só o que aparece nos
+ * treinos informados (Pernas, Braços, Pesos, Core, Yoga e cada cardio — Bike,
+ * Corrida, Caminhada…), nessa ordem.
+ */
+export function activitiesIn(workouts: Workout[]): Activity[] {
+  const found = new Map<string, string>();
+  for (const w of workouts) {
+    for (const f of workoutFoci(w)) if (FOCUS_WEIGHTS[f]) found.set(f, ACTIVITY_LABEL[f] ?? f);
+    if (coreLoad(w)) found.set("core", ACTIVITY_LABEL.core);
+    for (const row of w.cardio.filter((r) => r.kind.trim())) {
+      const { key, label } = cardioActivity(row.kind);
+      found.set(key, label);
+    }
+    for (const { activity } of workoutSignals(w)) {
+      if (!found.has(activity)) found.set(activity, ACTIVITY_LABEL[activity] ?? activity);
+    }
+  }
+  const order = ["pernas", "bracos", "tronco", "pesos", "core", "yoga"];
+  const rank = (key: string) => {
+    const i = order.indexOf(key);
+    return i === -1 ? order.length : i;
+  };
+  return [...found.entries()]
+    .map(([key, label]) => ({ key, label }))
+    .sort((a, b) => rank(a.key) - rank(b.key) || a.label.localeCompare(b.label, "pt-BR"));
+}
+
 export function regionRatios(
   workouts: Workout[],
+  activity?: string,
 ): { id: RegionId; label: string; ratio: number }[] {
-  const totals = regionTotals(workouts);
+  const totals = regionTotals(workouts, workouts, activity);
   const max = Math.max(0, ...totals.values());
   if (max === 0) return [];
   return [...totals.entries()]

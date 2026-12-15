@@ -47,6 +47,7 @@ import {
   IDLE_COLOR,
   heatColor,
   levelColor,
+  activitiesIn,
   regionRatios,
   regionWeekly,
 } from "@/lib/muscle-map";
@@ -433,6 +434,17 @@ function Sheet({
   const perWeek = useMemo(() => computeStats(workouts).sessionsPerWeek, [workouts]);
   const list = useMemo(() => sortedWorkouts(workouts), [workouts]);
   const muscleRegions = useMemo(() => regionRatios(workouts), [workouts]);
+  // Um boneco por atividade (Pernas, Braços, Yoga, Bike…): no papel não há botões.
+  const activityFigures = useMemo(() => {
+    const list = activitiesIn(workouts);
+    if (list.length < 2) return [];
+    return list
+      .map((a) => ({
+        ...a,
+        regions: regionRatios(workouts, a.key),
+      }))
+      .filter((a) => a.regions.length > 0);
+  }, [workouts]);
   const muscleLevels = useMemo(
     () => Object.fromEntries(muscleRegions.map((r) => [r.id, r.ratio])),
     [muscleRegions],
@@ -633,6 +645,33 @@ function Sheet({
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+
+      {activityFigures.length > 0 && (
+        <Card
+          title="Músculos por atividade"
+          subtitle="Cada atividade do período e os músculos que ela trabalhou (cor mais escura = mais trabalhado)"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            {activityFigures.map((a) => (
+              <div key={a.key} className="report-avoid">
+                <p className="text-center text-[11px] font-semibold text-[color:var(--rp-ink)]">{a.label}</p>
+                <div className="mx-auto max-w-[190px]">
+                  <MuscleFigure
+                    levels={Object.fromEntries(a.regions.map((r) => [r.id, r.ratio]))}
+                    print
+                  />
+                </div>
+                <p className="mt-1 text-center text-[9.5px] text-[color:var(--rp-muted)]">
+                  {a.regions
+                    .slice(0, 4)
+                    .map((r) => r.label)
+                    .join(", ")}
+                </p>
+              </div>
+            ))}
+          </div>
         </Card>
       )}
 

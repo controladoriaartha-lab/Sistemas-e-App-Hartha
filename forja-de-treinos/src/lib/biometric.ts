@@ -47,5 +47,10 @@ export function friendlyPasskeyError(error: { code?: string | null; message?: st
   if (code === "too_many_passkeys") {
     return "Este aparelho já tem o máximo de biometrias cadastradas para a conta.";
   }
+  // Servidor fora do ar / resposta que não é do app (ex.: erro 5xx do provedor): nada que o usuário possa fazer na biometria.
+  const status = (error as { status?: number }).status;
+  if ((typeof status === "number" && status >= 500) || /unexpected token|<html|json|fetch|network|52\d/i.test(error.message ?? "")) {
+    return "A biometria está indisponível no momento. Entre com e-mail e senha.";
+  }
   return error.message || "Não foi possível concluir a biometria.";
 }

@@ -1415,32 +1415,11 @@ export function WorkoutForm({
                     const entry = getLoadEntry(draft.machineLoads, name, athlete);
                     return (
                       <div key={athlete} className="space-y-2">
-                        <div className="flex items-stretch gap-2.5">
-                          <Fuse large className="flex-1" label={draft.athletes.length > 0 ? athlete : "Kg"}>
-                            <DecimalField
-                              bare
-                              value={entry?.kg ?? 0}
-                              max={500}
-                              step={2.5}
-                              aria-label={`Carga de ${athlete} em ${name}`}
-                              onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
-                            />
-                          </Fuse>
-                          <button
-                            type="button"
-                            data-danger="true"
-                            onClick={() =>
-                              draft.athletes.length > 0 ? removeAthleteFromMachine(name, athlete) : removeMachine(name)
-                            }
-                            aria-label={draft.athletes.length > 0 ? `Tirar ${athlete} de ${name}` : `Excluir ${name}`}
-                            title="Excluir"
-                            className="btn-3d flex w-12 shrink-0 items-center justify-center"
-                          >
-                            <Trash2 className="size-5" />
-                          </button>
-                        </div>
-                        {/* séries e repetições de cada atleta neste aparelho: livres (sem isso vale o do treino) */}
-                        <div className="fuse-row">
+                        {draft.athletes.length > 0 && (
+                          <p className="font-display text-[24px] leading-tight text-muted-foreground">{athlete}</p>
+                        )}
+                        {/* mesma estrutura de "Pesos e outros treinos": séries, repetições, peso e remover */}
+                        <div className="grid grid-cols-2 gap-2">
                           <Fuse label="Séries">
                             <NumberField
                               bare
@@ -1461,6 +1440,28 @@ export function WorkoutForm({
                               onChange={(v) => patch({ machineLoads: patchLoad(draft.machineLoads, name, athlete, { reps: v || undefined }) })}
                             />
                           </Fuse>
+                          <Fuse label="Peso">
+                            <DecimalField
+                              bare
+                              value={entry?.kg ?? 0}
+                              max={500}
+                              step={2.5}
+                              aria-label={`Peso em kg de ${athlete} em ${name}`}
+                              onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
+                            />
+                          </Fuse>
+                          <button
+                            type="button"
+                            data-danger="true"
+                            onClick={() =>
+                              draft.athletes.length > 0 ? removeAthleteFromMachine(name, athlete) : removeMachine(name)
+                            }
+                            aria-label={draft.athletes.length > 0 ? `Tirar ${athlete} de ${name}` : `Excluir ${name}`}
+                            className="btn-3d flex items-center justify-center gap-2 text-[22px]"
+                          >
+                            <Trash2 className="size-6" />
+                            Remover
+                          </button>
                         </div>
                       </div>
                     );
@@ -1537,7 +1538,7 @@ export function WorkoutForm({
       <SuggestionSheet
         open={extrasSheet}
         onClose={() => setExtrasSheet(false)}
-        title="Outros treinos"
+        title="Pesos e outros treinos"
         hint="Toque para incluir ou tirar deste treino, em ordem alfabética"
         options={[...extraOptions]
           .sort((a, b) => a.localeCompare(b, "pt-BR"))
@@ -1556,7 +1557,7 @@ export function WorkoutForm({
         emptyText="Nada guardado ainda."
       />
 
-      <Field label="Outros treinos">
+      <Field label="Pesos e outros treinos">
         <button
           type="button"
           onClick={() => setExtrasSheet(true)}

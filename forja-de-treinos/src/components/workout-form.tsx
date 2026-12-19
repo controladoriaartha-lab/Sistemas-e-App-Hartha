@@ -38,7 +38,8 @@ import { renameAthleteIn, renameCardioIn, renameExtraIn } from "@/lib/rename";
 import { hideHistory, unhideHistory, useHiddenHistory } from "@/lib/history-hidden";
 import {
   addMachines,
-  getLoad,
+  getLoadEntry,
+  patchLoad,
   isSkipped,
   pruneLoads,
   removeLoad,
@@ -1408,32 +1409,63 @@ export function WorkoutForm({
                       <Pencil className="size-4" />
                     </button>
                   </div>
-                  {names.map((athlete) => (
-                    <div key={athlete} className="flex items-stretch gap-2.5">
-                      <Fuse large className="flex-1" label={draft.athletes.length > 0 ? athlete : "Peso"}>
-                        <DecimalField
-                          bare
-                          value={getLoad(draft.machineLoads, name, athlete)}
-                          max={500}
-                          step={2.5}
-                          aria-label={`Peso de ${athlete} em ${name}`}
-                          onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
-                        />
-                      </Fuse>
-                      <button
-                        type="button"
-                        data-danger="true"
-                        onClick={() =>
-                          draft.athletes.length > 0 ? removeAthleteFromMachine(name, athlete) : removeMachine(name)
-                        }
-                        aria-label={draft.athletes.length > 0 ? `Tirar ${athlete} de ${name}` : `Excluir ${name}`}
-                        title="Excluir"
-                        className="btn-3d flex w-12 shrink-0 items-center justify-center"
-                      >
-                        <Trash2 className="size-5" />
-                      </button>
-                    </div>
-                  ))}
+                  {names.map((athlete) => {
+                    const entry = getLoadEntry(draft.machineLoads, name, athlete);
+                    return (
+                      <div key={athlete} className="space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <p className="min-w-0 flex-1 truncate text-[24px] font-medium text-muted-foreground">
+                            {draft.athletes.length > 0 ? athlete : "Peso"}
+                          </p>
+                          <button
+                            type="button"
+                            data-danger="true"
+                            onClick={() =>
+                              draft.athletes.length > 0 ? removeAthleteFromMachine(name, athlete) : removeMachine(name)
+                            }
+                            aria-label={draft.athletes.length > 0 ? `Tirar ${athlete} de ${name}` : `Excluir ${name}`}
+                            title="Excluir"
+                            className="btn-3d flex size-10 shrink-0 items-center justify-center"
+                          >
+                            <Trash2 className="size-5" />
+                          </button>
+                        </div>
+                        {/* séries, repetições e peso de cada atleta em cada aparelho: tudo livre */}
+                        <div className="flex items-stretch gap-2">
+                          <Fuse label="Séries" className="flex-1">
+                            <NumberField
+                              bare
+                              min={0}
+                              max={20}
+                              value={entry?.sets ?? draft.sets}
+                              aria-label={`Séries de ${athlete} em ${name}`}
+                              onChange={(v) => patch({ machineLoads: patchLoad(draft.machineLoads, name, athlete, { sets: v || undefined }) })}
+                            />
+                          </Fuse>
+                          <Fuse label="Reps" className="flex-1">
+                            <NumberField
+                              bare
+                              min={0}
+                              max={100}
+                              value={entry?.reps ?? draft.reps}
+                              aria-label={`Repetições de ${athlete} em ${name}`}
+                              onChange={(v) => patch({ machineLoads: patchLoad(draft.machineLoads, name, athlete, { reps: v || undefined }) })}
+                            />
+                          </Fuse>
+                          <Fuse label="Kg" className="flex-1">
+                            <DecimalField
+                              bare
+                              value={entry?.kg ?? 0}
+                              max={500}
+                              step={2.5}
+                              aria-label={`Peso de ${athlete} em ${name}`}
+                              onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
+                            />
+                          </Fuse>
+                        </div>
+                      </div>
+                    );
+                  })}
                   {out.length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {out.map((athlete) => (

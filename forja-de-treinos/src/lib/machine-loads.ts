@@ -13,18 +13,42 @@ export function getLoad(list: MachineLoad[] | undefined, name: string, athlete: 
   return item?.loads.find((l) => norm(l.athlete) === norm(athlete))?.kg ?? 0;
 }
 
-/** Define a carga de um atleta num aparelho (0 ou menos remove so essa carga). */
-export function setLoad(list: MachineLoad[] | undefined, name: string, athlete: string, kg: number): MachineLoad[] {
+export type LoadFields = { kg?: number; sets?: number; reps?: number };
+
+/**
+ * Define peso (kg), séries e/ou repetições de um atleta num aparelho; o que não for
+ * passado fica como estava. Só some a linha do atleta quando não sobra nada nela.
+ */
+export function patchLoad(list: MachineLoad[] | undefined, name: string, athlete: string, fields: LoadFields): MachineLoad[] {
   const base = (list ?? []).map((m) => ({ ...m, loads: [...m.loads] }));
   let item = base.find((m) => keyOf(m.name) === keyOf(name));
   if (!item) {
     item = { name, loads: [] };
     base.push(item);
   }
+  const current = item.loads.find((l) => norm(l.athlete) === norm(athlete));
+  const next = {
+    athlete,
+    kg: fields.kg ?? current?.kg ?? 0,
+    sets: fields.sets ?? current?.sets,
+    reps: fields.reps ?? current?.reps,
+  };
   item.loads = item.loads.filter((l) => norm(l.athlete) !== norm(athlete));
-  if (kg > 0) item.loads.push({ athlete, kg });
+  if (next.kg > 0 || next.sets || next.reps) {
+    item.loads.push({ athlete, kg: next.kg, ...(next.sets ? { sets: next.sets } : {}), ...(next.reps ? { reps: next.reps } : {}) });
+  }
   // o aparelho continua na lista mesmo sem peso (so some se for excluido)
   return base;
+}
+
+/** Define a carga de um atleta num aparelho (0 ou menos remove so essa carga). */
+export function setLoad(list: MachineLoad[] | undefined, name: string, athlete: string, kg: number): MachineLoad[] {
+  return patchLoad(list, name, athlete, { kg: Math.max(0, kg) });
+}
+
+export function getLoadEntry(list: MachineLoad[] | undefined, name: string, athlete: string) {
+  const item = (list ?? []).find((m) => keyOf(m.name) === keyOf(name));
+  return item?.loads.find((l) => norm(l.athlete) === norm(athlete));
 }
 
 export function renameLoad(list: MachineLoad[] | undefined, from: string, to: string): MachineLoad[] {
@@ -78,7 +102,7 @@ export function touchMachines(list: MachineLoad[] | undefined, names: string[]):
 export function pruneLoads(list: MachineLoad[] | undefined, athletes: string[]): MachineLoad[] {
   return (list ?? []).map((m) => ({
     ...m,
-    loads: m.loads.filter((l) => l.kg > 0 && (athletes.length === 0 || athletes.some((a) => norm(a) === norm(l.athlete)))),
+    loads: m.loads.filter((l) => (l.kg > 0 || !!l.sets || !!l.reps) && (athletes.length === 0 || athletes.some((a) => norm(a) === norm(l.athlete)))),
   }));
 }
 

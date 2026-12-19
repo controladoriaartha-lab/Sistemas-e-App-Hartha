@@ -3,9 +3,9 @@ import { ArrowLeft, Copy, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { IntensityBadge } from "@/components/intensity-badge";
 import { Button } from "@/components/ui/button";
-import { displayExtras, formatDuration, formatFullDate, formatWeekday } from "@/lib/format";
+import { formatDuration, formatFullDate, formatWeekday } from "@/lib/format";
+import { WorkoutDetails } from "@/components/workout-details";
 import { useWorkoutStore } from "@/store/workouts";
-import { describeLoad } from "@/lib/machine-loads";
 import { displayFocusLabel, type Workout } from "@/lib/types";
 
 export const Route = createFileRoute("/treino/$id/")({ component: WorkoutDetailPage });
@@ -75,34 +75,17 @@ function WorkoutDetail({
         {workout.athletes.join(", ")}
       </p>
 
-      <dl className="mt-6 space-y-3 rounded-xl bg-card p-4 text-2xl font-normal leading-snug shadow-[0_0_0_1px_rgba(244,239,232,0.08)]">
-        <Row
-          label="Musculação"
-          value={
-            workout.machines
-              ? `${String(workout.machines).padStart(2, "0")} aparelhos (${workout.sets}×${workout.reps})`
-              : "—"
-          }
-        />
+      <div className="mt-6 space-y-3 rounded-xl bg-card p-4 text-2xl font-normal leading-snug shadow-[0_0_0_1px_rgba(244,239,232,0.08)]">
+        <WorkoutDetails workout={workout} className="space-y-3" />
         {workout.muscleGroups.length > 0 && (
-          <Row label="Grupo muscular" value={workout.muscleGroups.join(", ")} />
+          <dl>
+            <div className="flex flex-col">
+              <dt className="text-faint">Grupo muscular</dt>
+              <dd className="min-w-0 text-foreground">{workout.muscleGroups.join(", ")}</dd>
+            </div>
+          </dl>
         )}
-        {workout.extras ? <Row label="Outros treinos" value={displayExtras(workout.extras)} /> : null}
-        {workout.core.map((row, i) => (
-          <Row
-            key={`${row.exercise}-${i}`}
-            label="Core"
-            value={`${row.exercise} (${row.sets}×${row.reps})${row.athlete ? ` ${row.athlete}` : ""}`}
-          />
-        ))}
-        {workout.cardio.map((row, i) => (
-          <Row key={`${row.kind}-${i}`} label="Cardio" value={`${row.kind} (${row.minutes} min)${row.athlete ? ` ${row.athlete}` : ""}`} />
-        ))}
-        {workout.notes ? <Row label="Nota" value={workout.notes} /> : null}
-        {(workout.machineLoads ?? []).filter((m) => m.loads.length > 0).map((m) => (
-          <Row key={m.name} label={`Peso · ${m.name}`} value={describeLoad(m)} />
-        ))}
-      </dl>
+      </div>
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Button
@@ -139,14 +122,5 @@ function WorkoutDetail({
         Excluir
       </Button>
     </main>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-faint">{label}</dt>
-      <dd className="min-w-0 text-foreground">{value}</dd>
-    </div>
   );
 }

@@ -4,8 +4,8 @@ import { Copy, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { IntensityBadge } from "@/components/intensity-badge";
-import { displayExtras, formatDayMonth, formatDuration, formatWeekday } from "@/lib/format";
-import { describeLoad } from "@/lib/machine-loads";
+import { formatDayMonth, formatDuration, formatWeekday } from "@/lib/format";
+import { WorkoutDetails } from "@/components/workout-details";
 import { displayFocusLabel, type Workout } from "@/lib/types";
 import { useWorkoutStore } from "@/store/workouts";
 
@@ -66,31 +66,7 @@ export function WorkoutCard({ workout }: { workout: Workout }) {
           {workout.athletes.join(", ")}
         </p>
 
-        <dl className="mt-4 space-y-3 text-2xl font-normal leading-snug">
-          <Row
-            label="Musculação"
-            value={
-              workout.machines
-                ? `${String(workout.machines).padStart(2, "0")} aparelhos (${workout.sets}×${workout.reps})`
-                : "—"
-            }
-          />
-          {workout.extras ? <Row label="Outros treinos" value={displayExtras(workout.extras)} /> : null}
-          {workout.core.map((row, i) => (
-            <Row
-              key={`${row.exercise}-${i}`}
-              label="Core"
-              value={`${row.exercise} (${row.sets}×${row.reps}${row.weight ? ` ${String(row.weight).replace(".", ",")} kg` : ""})${row.athlete ? ` ${row.athlete}` : ""}`}
-            />
-          ))}
-          {workout.cardio.map((row, i) => (
-            <Row key={`${row.kind}-${i}`} label="Cardio" value={`${row.kind} (${row.minutes} min${row.weight ? `, ${String(row.weight).replace(".", ",")} kg` : ""})${row.athlete ? ` ${row.athlete}` : ""}`} />
-          ))}
-          {workout.notes ? <Row label="Nota" value={workout.notes} /> : null}
-          {(workout.machineLoads ?? []).filter((m) => m.loads.length > 0).map((m) => (
-            <Row key={m.name} label={`Peso · ${m.name}`} value={describeLoad(m)} />
-          ))}
-        </dl>
+        <WorkoutDetails workout={workout} className="mt-4 space-y-3 text-2xl font-normal leading-snug" />
 
         {chips.length > 0 && (
           <div className="mt-4">
@@ -128,14 +104,5 @@ export function WorkoutCard({ workout }: { workout: Workout }) {
         Excluir
       </Button>
     </article>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-faint">{label}</dt>
-      <dd className="min-w-0 text-foreground">{value}</dd>
-    </div>
   );
 }

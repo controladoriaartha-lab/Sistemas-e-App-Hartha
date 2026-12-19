@@ -28,6 +28,7 @@ import {
   type BodyMetric,
 } from "@/lib/body";
 import { WrapTick } from "@/components/chart-kit";
+import { workoutBlocks } from "@/lib/workout-lines";
 import { MuscleFigure } from "@/components/muscle-figure";
 import { Pie3D } from "@/components/pie3d";
 import {
@@ -1439,17 +1440,7 @@ function Sheet({
         </thead>
         <tbody>
           {list.map((w) => {
-            const details: string[] = [];
-            if (w.machines)
-              details.push(`Musculação: ${w.machines} aparelhos (${w.sets}×${w.reps})`);
-            if (w.muscleGroups.length) details.push(`Grupo: ${w.muscleGroups.join(", ")}`);
-            if (w.extras) details.push(`Outros treinos: ${displayExtras(w.extras)}`);
-            for (const r of w.core)
-              details.push(
-                `Core: ${r.exercise} (${r.sets}×${r.reps})${r.athlete ? ` ${r.athlete}` : ""}`,
-              );
-            for (const c of w.cardio) details.push(`Cardio: ${c.kind} (${c.minutes} min)${c.athlete ? ` ${c.athlete}` : ""}`);
-            if (w.notes) details.push(`Nota: ${w.notes}`);
+            const blocks = workoutBlocks(w);
             return (
               <tr
                 key={w.id}
@@ -1465,9 +1456,31 @@ function Sheet({
                 <td className="py-1.5 pr-2">{INTENSITY_LABEL[w.intensity]}</td>
                 <td className="py-1.5 text-[color:var(--rp-ink)]">
                   <span className="text-[color:var(--rp-muted)]">{w.athletes.join(", ")}</span>
-                  {details.map((d) => (
-                    <span key={d} className="block">
-                      {d}
+                  {w.muscleGroups.length > 0 && (
+                    <span className="block">
+                      <span className="text-[color:var(--rp-muted)]">Grupo: </span>
+                      {w.muscleGroups.join(", ")}
+                    </span>
+                  )}
+                  {blocks.map((block) => (
+                    <span key={block.label} className="mt-0.5 block">
+                      <span className="text-[color:var(--rp-muted)]">
+                        {block.label}
+                        {block.summary ? ` · ${block.summary}` : ""}
+                        {block.items.length || block.note ? ":" : ""}
+                      </span>
+                      {block.note ? ` ${block.note}` : null}
+                      {block.items.map((item) => (
+                        <span key={item.title} className="block pl-2">
+                          <span className="font-medium text-[color:var(--rp-muted)]">{item.title}</span>
+                          {item.lines.map((line, i) => (
+                            <span key={i} className="block pl-2">
+                              {line.athlete ? <b className="font-medium">{line.athlete}: </b> : null}
+                              {line.text}
+                            </span>
+                          ))}
+                        </span>
+                      ))}
                     </span>
                   ))}
                 </td>

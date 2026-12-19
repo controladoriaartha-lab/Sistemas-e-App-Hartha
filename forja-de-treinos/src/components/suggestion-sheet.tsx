@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Pencil, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type SuggestionOption = { label: string; count?: number; deletable?: boolean };
@@ -21,6 +21,7 @@ export function SuggestionSheet({
   toggle,
   onDelete,
   onEdit,
+  onAdd,
 }: {
   open: boolean;
   onClose: () => void;
@@ -36,6 +37,8 @@ export function SuggestionSheet({
   onDelete?: (label: string) => void;
   /** Mostra um lapis em cada item: corrige o nome em tudo (historico e treinos salvos). */
   onEdit?: (label: string) => void;
+  /** Botãozinho "Incluir": cria um item novo e já marca. */
+  onAdd?: { label?: string; onAdd: () => void };
 }) {
   const [query, setQuery] = useState("");
 
@@ -76,16 +79,29 @@ export function SuggestionSheet({
           </button>
         </div>
 
-        {toggle && (
-          <button
-            type="button"
-            onClick={toggle.onToggle}
-            className="mt-3 shrink-0 self-start rounded-full px-4 py-1.5 text-[20px] font-medium text-accent ring-1 ring-accent/50"
-          >
-            {toggle.label}
-          </button>
+        {(toggle || onAdd) && (
+          <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2">
+            {toggle && (
+              <button
+                type="button"
+                onClick={toggle.onToggle}
+                className="rounded-full px-4 py-1.5 text-[20px] font-medium text-accent ring-1 ring-accent/50"
+              >
+                {toggle.label}
+              </button>
+            )}
+            {onAdd && (
+              <button
+                type="button"
+                onClick={onAdd.onAdd}
+                className="btn-3d inline-flex min-h-9 items-center gap-1 px-3 text-[18px] font-medium"
+              >
+                <Plus className="size-4" />
+                {onAdd.label ?? "Incluir"}
+              </button>
+            )}
+          </div>
         )}
-
         {options.length > 6 && (
           <input
             type="search"

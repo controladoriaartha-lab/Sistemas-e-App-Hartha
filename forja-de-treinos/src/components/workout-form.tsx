@@ -244,7 +244,7 @@ const NumberField = forwardRef<
         onChange={(e) => onChange(Number(e.target.value) || 0)}
         className={cn(
           "[-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
-          dense ? "h-16 pl-2 pr-[2.25rem] text-[21px]" : "h-16 pr-[3.75rem]",
+          dense ? "h-16 pl-2 pr-[1.9rem] text-[21px]" : "h-16 pr-[2.9rem]",
           bare && "!rounded-none !bg-transparent !shadow-none",
         )}
         {...rest}
@@ -252,7 +252,7 @@ const NumberField = forwardRef<
       <div
         className={cn(
           "absolute inset-y-1 right-1 flex flex-col gap-0.5",
-          dense ? "w-[1.9rem]" : "w-[2.6rem]",
+          dense ? "w-[1.5rem]" : "w-[2rem]",
         )}
       >
         <button
@@ -262,7 +262,7 @@ const NumberField = forwardRef<
           onClick={() => onChange(Math.min(max, value + step))}
           className="flex flex-1 items-center justify-center rounded bg-ok text-background active:brightness-90"
         >
-          <ChevronUp className="size-5" strokeWidth={3} />
+          <ChevronUp className="size-4" strokeWidth={3} />
         </button>
         <button
           type="button"
@@ -271,7 +271,7 @@ const NumberField = forwardRef<
           onClick={() => onChange(Math.max(min, value - step))}
           className="flex flex-1 items-center justify-center rounded bg-danger text-background active:brightness-90"
         >
-          <ChevronDown className="size-5" strokeWidth={3} />
+          <ChevronDown className="size-4" strokeWidth={3} />
         </button>
       </div>
     </div>
@@ -337,16 +337,16 @@ function DecimalField({
           onChange(parse(t));
         }}
         className={cn(
-          "pl-3 pr-[4.2rem]",
+          "pl-3 pr-[3.3rem]",
           compact ? "h-12 text-[20px]" : "h-16 text-[22px]",
           bare && "!rounded-none !bg-transparent !shadow-none",
         )}
         {...rest}
       />
-      <span className="pointer-events-none absolute inset-y-0 right-[2.4rem] flex items-center text-[17px] text-faint">
+      <span className="pointer-events-none absolute inset-y-0 right-[1.9rem] flex items-center text-[17px] text-faint">
         {suffix}
       </span>
-      <div className="absolute inset-y-1 right-1 flex w-[1.9rem] flex-col gap-0.5">
+      <div className="absolute inset-y-1 right-1 flex w-[1.5rem] flex-col gap-0.5">
         <button
           type="button"
           tabIndex={-1}
@@ -354,7 +354,7 @@ function DecimalField({
           onClick={() => bump(step)}
           className="flex flex-1 items-center justify-center rounded bg-ok text-background active:brightness-90"
         >
-          <ChevronUp className="size-5" strokeWidth={3} />
+          <ChevronUp className="size-4" strokeWidth={3} />
         </button>
         <button
           type="button"
@@ -363,7 +363,7 @@ function DecimalField({
           onClick={() => bump(-step)}
           className="flex flex-1 items-center justify-center rounded bg-danger text-background active:brightness-90"
         >
-          <ChevronDown className="size-5" strokeWidth={3} />
+          <ChevronDown className="size-4" strokeWidth={3} />
         </button>
       </div>
     </div>
@@ -428,6 +428,8 @@ export function WorkoutForm({
   const addAthlete = useWorkoutStore((s) => s.addAthlete);
   const customExtras = useWorkoutStore((s) => s.customExtras);
   const addExtraType = useWorkoutStore((s) => s.addExtraType);
+  const removeExtraType = useWorkoutStore((s) => s.removeExtraType);
+  const [extrasSheet, setExtrasSheet] = useState(false);
   const allWorkouts = useWorkoutStore((s) => s.workouts);
   const [notesAll, setNotesAll] = useState(false);
   // Campo de uma linha fina que cresce so se o texto passar para a linha de baixo.
@@ -1412,11 +1414,18 @@ export function WorkoutForm({
                   {names.map((athlete) => {
                     const entry = getLoadEntry(draft.machineLoads, name, athlete);
                     return (
-                      <div key={athlete} className="space-y-1.5">
-                        <div className="flex items-center gap-2">
-                          <p className="min-w-0 flex-1 truncate text-[24px] font-medium text-muted-foreground">
-                            {draft.athletes.length > 0 ? athlete : "Peso"}
-                          </p>
+                      <div key={athlete} className="space-y-2">
+                        <div className="flex items-stretch gap-2.5">
+                          <Fuse large className="flex-1" label={draft.athletes.length > 0 ? athlete : "Kg"}>
+                            <DecimalField
+                              bare
+                              value={entry?.kg ?? 0}
+                              max={500}
+                              step={2.5}
+                              aria-label={`Carga de ${athlete} em ${name}`}
+                              onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
+                            />
+                          </Fuse>
                           <button
                             type="button"
                             data-danger="true"
@@ -1425,14 +1434,14 @@ export function WorkoutForm({
                             }
                             aria-label={draft.athletes.length > 0 ? `Tirar ${athlete} de ${name}` : `Excluir ${name}`}
                             title="Excluir"
-                            className="btn-3d flex size-10 shrink-0 items-center justify-center"
+                            className="btn-3d flex w-12 shrink-0 items-center justify-center"
                           >
                             <Trash2 className="size-5" />
                           </button>
                         </div>
-                        {/* séries, repetições e peso de cada atleta em cada aparelho: tudo livre */}
-                        <div className="flex items-stretch gap-2">
-                          <Fuse label="Séries" className="flex-1">
+                        {/* séries e repetições de cada atleta neste aparelho: livres (sem isso vale o do treino) */}
+                        <div className="fuse-row">
+                          <Fuse label="Séries">
                             <NumberField
                               bare
                               min={0}
@@ -1442,7 +1451,7 @@ export function WorkoutForm({
                               onChange={(v) => patch({ machineLoads: patchLoad(draft.machineLoads, name, athlete, { sets: v || undefined }) })}
                             />
                           </Fuse>
-                          <Fuse label="Reps" className="flex-1">
+                          <Fuse label="Repetições">
                             <NumberField
                               bare
                               min={0}
@@ -1450,16 +1459,6 @@ export function WorkoutForm({
                               value={entry?.reps ?? draft.reps}
                               aria-label={`Repetições de ${athlete} em ${name}`}
                               onChange={(v) => patch({ machineLoads: patchLoad(draft.machineLoads, name, athlete, { reps: v || undefined }) })}
-                            />
-                          </Fuse>
-                          <Fuse label="Kg" className="flex-1">
-                            <DecimalField
-                              bare
-                              value={entry?.kg ?? 0}
-                              max={500}
-                              step={2.5}
-                              aria-label={`Peso de ${athlete} em ${name}`}
-                              onChange={(kg) => patch({ machineLoads: setLoad(draft.machineLoads, name, athlete, kg) })}
                             />
                           </Fuse>
                         </div>
@@ -1526,36 +1525,46 @@ export function WorkoutForm({
         onEdit={(label) => setEditor({ kind: "note", name: label })}
         isSelected={(n) => machines.some((m) => m.toLowerCase() === n.toLowerCase())}
         onToggle={toggleNote}
+        onAdd={{
+          onAdd: () => {
+            const name = window.prompt("Nome do novo aparelho")?.trim();
+            if (!name) return;
+            patch({ machineLoads: touchMachines(draft.machineLoads, [name]) });
+          },
+        }}
         emptyText="Nada guardado ainda. O que você escrever e salvar aparece aqui da próxima vez."
+      />
+      <SuggestionSheet
+        open={extrasSheet}
+        onClose={() => setExtrasSheet(false)}
+        title="Outros treinos"
+        hint="Toque para incluir ou tirar deste treino, em ordem alfabética"
+        options={[...extraOptions]
+          .sort((a, b) => a.localeCompare(b, "pt-BR"))
+          .map((label) => ({
+            label,
+            deletable: !(EXTRA_BASE_OPTIONS as readonly string[]).some((b) => b.toLowerCase() === label.toLowerCase()),
+          }))}
+        isSelected={(n) => extraItems.some((p) => p.name.toLowerCase() === n.toLowerCase())}
+        onToggle={toggleExtra}
+        onDelete={(label) => {
+          if (!window.confirm(`Tirar "${label}" do histórico? Os treinos já salvos continuam com ele.`)) return;
+          removeExtraType(label);
+          if (extraItems.some((p) => p.name.toLowerCase() === label.toLowerCase())) toggleExtra(label);
+        }}
+        onAdd={{ onAdd: handleNewExtraType }}
+        emptyText="Nada guardado ainda."
       />
 
       <Field label="Outros treinos">
-        <div className="flex flex-wrap gap-2">
-          {extraOptions.map((name) => {
-            const on = extraItems.some((p) => p.name.toLowerCase() === name.toLowerCase());
-            return (
-              <button
-                key={name}
-                type="button"
-                onClick={() => toggleExtra(name)}
-                className={cn(
-                  "min-h-14 rounded-full px-5 text-[24px] font-medium transition-colors duration-150",
-                  on ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
-                )}
-              >
-                {name}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={handleNewExtraType}
-            className="inline-flex min-h-14 items-center gap-1 rounded-full border border-dashed border-border px-5 text-[24px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
-          >
-            <Plus className="size-6" />
-            Novo
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setExtrasSheet(true)}
+          className="flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[20px] font-medium text-accent ring-1 ring-accent/50"
+        >
+          <History className="size-5" />
+          Histórico
+        </button>
 
         {extraGroups.length > 0 && (
           <div className="mt-3 space-y-4">

@@ -77,6 +77,7 @@ type WorkoutState = {
   /** Drops any custom athlete no workout actually references. */
   pruneUnusedAthletes: () => void;
   addExtraType: (name: string) => void;
+  removeExtraType: (name: string) => void;
   /** Drops any custom "Outros treinos" type no workout actually references. */
   pruneUnusedExtraTypes: () => void;
   importWorkouts: (workouts: Workout[]) => void;
@@ -166,6 +167,9 @@ export const useWorkoutStore = create<WorkoutState>()(
         const known = (EXTRA_BASE_OPTIONS as readonly string[]).includes(clean);
         if (known || get().customExtras.includes(clean)) return;
         set({ customExtras: [...get().customExtras, clean] });
+      },
+      removeExtraType: (name) => {
+        set({ customExtras: get().customExtras.filter((a) => a.toLowerCase() !== name.trim().toLowerCase()) });
       },
       pruneUnusedExtraTypes: () => {
         const { workouts, customExtras } = get();

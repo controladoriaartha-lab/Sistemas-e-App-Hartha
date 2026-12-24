@@ -1,0 +1,20 @@
+{
+  "name": "Equalizador de Áudio",
+  "short_name": "EQ Áudio",
+  "description": "Iguala o volume das faixas MP3 e deixa o som mais claro.",
+  "lang": "pt-BR",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
